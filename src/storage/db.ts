@@ -1,0 +1,492 @@
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type {
+  ChatMessage,
+  DeviceContextSnapshot,
+  DiaryEntry,
+  FeedbackSignal,
+  MemoryFact,
+  ProactiveCategory,
+  ProactiveTraceRecord,
+} from "../types.ts";
+
+export class JarvisStore {
+  private readonly db: DatabaseSync;
+  public readonly dataDir: string;
+
+  constructor(dataDir: string, dbFileName = "jarvis.db") {
+    this.dataDir = dataDir;
+    mkdirSync(dataDir, { recursive: true });
+    mkdirSync(path.join(dataDir, "memory", "diary"), { recursive: true });
+    const dbPath = dbFileName === ":memory:" ? ":memory:" : path.join(dataDir, dbFileName);
+    this.db = new DatabaseSync(dbPath);
+    this.initSchema();
+  }
+
+  private initSchema(): void {
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+
+      CREATE TABLE IF NOT EXISTS messages (
+        id TEXT PRIMARY KEY,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        worker_route TEXT,
+        trace_id TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS user_facts (
+        id TEXT PRIMARY KEY,
+        fact_key TEXT NOT NULL,
+        fact_value TEXT NOT NULL,
+        category TEXT NOT NULL,
+        base_weight REAL NOT NULL,
+        half_life_days REAL NOT NULL,
+        valid_from TEXT NOT NULL,
+        valid_until TEXT,
+        source TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_user_facts_key_valid
+        ON user_facts (fact_key, valid_until);
+
+      CREATE TABLE IF NOT EXISTS diary_entries (
+        date TEXT PRIMARY KEY,
+        mood_tone TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        helped_with_json TEXT NOT NULL,
+        held_back_count INTEGER NOT NULL,
+        held_back_json TEXT NOT NULL,
+        feedback_lessons_json TEXT NOT NULL,
+        tomorrow_adjustment TEXT NOT NULL,
+        markdown TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS proactive_traces (
+        id TEXT PRIMARY KEY,
+        candidate_id TEXT NOT NULL,
+        category TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        decision TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        score_json TEXT NOT NULL,
+        context_json TEXT NOT NULL,
+        feedback TEXT,
+        latency_ms REAL NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS category_penalties (
+        category TEXT PRIMARY KEY,
+        penalty REAL NOT NULL,
+        dismiss_count INTEGER NOT NULL DEFAULT 0,
+        accept_count INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS device_context (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        context_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      -- NanoClaw-inspired unidirectional event mailbox for external triggers (iOS Shortcuts / Webhooks)
+      CREATE TABLE IF NOT EXISTS inbound_mailbox (
+        id TEXT PRIMARY KEY,
+        channel TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at TEXT NOT NULL
+      );
+    `);
+  }
+
+  public close(): void {
+    this.db.close();
+  }
+
+  public addMessage(msg: ChatMessage): void {
+    const stmt = this.db.prepare(`
+      INSERT INTO messages (id, role, content, worker_route, trace_id, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    stmt.run(
+      msg.id,
+      msg.role,
+      msg.content,
+      msg.workerRoute ?? null,
+      msg.traceId ?? null,
+      msg.createdAt
+    );
+  }
+
+  public getRecentMessages(limit = 30): ChatMessage[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, role, content, worker_route, trace_id, created_at
+         FROM messages ORDER BY created_at DESC LIMIT ?`
+      )
+      .all(limit) as Array<Record<string, unknown>>;
+
+    return rows.reverse().map((r) => ({
+      id: String(r.id),
+      role: r.role as ChatMessage["role"],
+      content: String(r.content),
+      workerRoute: r.worker_route ? String(r.worker_route) : undefined,
+      traceId: r.trace_id ? String(r.trace_id) : undefined,
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  public getMessagesByDate(datePrefix: string): ChatMessage[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, role, content, worker_route, trace_id, created_at
+         FROM messages WHERE created_at LIKE ? ORDER BY created_at ASC`
+      )
+      .all(`${datePrefix}%`) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      role: r.role as ChatMessage["role"],
+      content: String(r.content),
+      workerRoute: r.worker_route ? String(r.worker_route) : undefined,
+      traceId: r.trace_id ? String(r.trace_id) : undefined,
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  /**
+   * Bi-temporal non-destructive fact update (Zep/Graphiti pattern):
+   * invalidates the previous active version of the same fact_key with valid_until = now,
+   * preserving full historical audit trail instead of silently overwriting.
+   */
+  public upsertFact(fact: MemoryFact): void {
+    const now = fact.validFrom;
+    this.db
+      .prepare(
+        `UPDATE user_facts SET valid_until = ?
+         WHERE fact_key = ? AND valid_until IS NULL`
+      )
+      .run(now, fact.factKey);
+
+    this.db
+      .prepare(
+        `INSERT INTO user_facts
+         (id, fact_key, fact_value, category, base_weight, half_life_days, valid_from, valid_until, source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        fact.id,
+        fact.factKey,
+        fact.factValue,
+        fact.category,
+        fact.baseWeight,
+        fact.halfLifeDays,
+        fact.validFrom,
+        fact.validUntil,
+        fact.source
+      );
+  }
+
+  public invalidateFact(factId: string, nowIso = new Date().toISOString()): boolean {
+    const res = this.db
+      .prepare(`UPDATE user_facts SET valid_until = ? WHERE id = ? AND valid_until IS NULL`)
+      .run(nowIso, factId);
+    return Number(res.changes) > 0;
+  }
+
+  public getActiveFacts(): MemoryFact[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, fact_key, fact_value, category, base_weight, half_life_days, valid_from, valid_until, source
+         FROM user_facts WHERE valid_until IS NULL ORDER BY valid_from DESC`
+      )
+      .all() as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      factKey: String(r.fact_key),
+      factValue: String(r.fact_value),
+      category: r.category as MemoryFact["category"],
+      baseWeight: Number(r.base_weight),
+      halfLifeDays: Number(r.half_life_days),
+      validFrom: String(r.valid_from),
+      validUntil: r.valid_until ? String(r.valid_until) : null,
+      source: String(r.source),
+    }));
+  }
+
+  public getAllFactHistory(factKey: string): MemoryFact[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, fact_key, fact_value, category, base_weight, half_life_days, valid_from, valid_until, source
+         FROM user_facts WHERE fact_key = ? ORDER BY valid_from DESC`
+      )
+      .all(factKey) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      factKey: String(r.fact_key),
+      factValue: String(r.fact_value),
+      category: r.category as MemoryFact["category"],
+      baseWeight: Number(r.base_weight),
+      halfLifeDays: Number(r.half_life_days),
+      validFrom: String(r.valid_from),
+      validUntil: r.valid_until ? String(r.valid_until) : null,
+      source: String(r.source),
+    }));
+  }
+
+  public saveDiary(entry: DiaryEntry): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO diary_entries
+         (date, mood_tone, summary, helped_with_json, held_back_count, held_back_json,
+          feedback_lessons_json, tomorrow_adjustment, markdown, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        entry.date,
+        entry.moodTone,
+        entry.summary,
+        JSON.stringify(entry.helpedWith),
+        entry.heldBackCount,
+        JSON.stringify(entry.heldBackHighlights),
+        JSON.stringify(entry.feedbackLessons),
+        entry.tomorrowAdjustment,
+        entry.markdown,
+        entry.createdAt
+      );
+  }
+
+  public listDiaries(limit = 14): DiaryEntry[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM diary_entries ORDER BY date DESC LIMIT ?`)
+      .all(limit) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      date: String(r.date),
+      moodTone: String(r.mood_tone),
+      summary: String(r.summary),
+      helpedWith: JSON.parse(String(r.helped_with_json)),
+      heldBackCount: Number(r.held_back_count),
+      heldBackHighlights: JSON.parse(String(r.held_back_json)),
+      feedbackLessons: JSON.parse(String(r.feedback_lessons_json)),
+      tomorrowAdjustment: String(r.tomorrow_adjustment),
+      markdown: String(r.markdown),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  public addProactiveTrace(trace: ProactiveTraceRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO proactive_traces
+         (id, candidate_id, category, title, body, decision, reason, score_json, context_json, feedback, latency_ms, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        trace.id,
+        trace.candidateId,
+        trace.category,
+        trace.title,
+        trace.body,
+        trace.decision,
+        trace.reason,
+        JSON.stringify(trace.score),
+        JSON.stringify(trace.contextSnapshot),
+        trace.feedback ?? null,
+        trace.latencyMs,
+        trace.createdAt
+      );
+  }
+
+  public listProactiveTraces(limit = 30): ProactiveTraceRecord[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM proactive_traces ORDER BY created_at DESC LIMIT ?`)
+      .all(limit) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      candidateId: String(r.candidate_id),
+      category: r.category as ProactiveCategory,
+      title: String(r.title),
+      body: String(r.body),
+      decision: r.decision as ProactiveTraceRecord["decision"],
+      reason: String(r.reason),
+      score: JSON.parse(String(r.score_json)),
+      contextSnapshot: JSON.parse(String(r.context_json)),
+      feedback: r.feedback ? (r.feedback as FeedbackSignal) : undefined,
+      latencyMs: Number(r.latency_ms),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  public getTracesByDate(datePrefix: string): ProactiveTraceRecord[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM proactive_traces WHERE created_at LIKE ? ORDER BY created_at ASC`)
+      .all(`${datePrefix}%`) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      candidateId: String(r.candidate_id),
+      category: r.category as ProactiveCategory,
+      title: String(r.title),
+      body: String(r.body),
+      decision: r.decision as ProactiveTraceRecord["decision"],
+      reason: String(r.reason),
+      score: JSON.parse(String(r.score_json)),
+      contextSnapshot: JSON.parse(String(r.context_json)),
+      feedback: r.feedback ? (r.feedback as FeedbackSignal) : undefined,
+      latencyMs: Number(r.latency_ms),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  public countNotificationsToday(datePrefix: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM proactive_traces
+         WHERE decision = 'notify' AND created_at LIKE ?`
+      )
+      .get(`${datePrefix}%`) as Record<string, unknown>;
+    return Number(row?.cnt ?? 0);
+  }
+
+  public countRecentDismissals(sinceIso: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM proactive_traces
+         WHERE feedback IN ('dismissed', 'muted_category') AND created_at >= ?`
+      )
+      .get(sinceIso) as Record<string, unknown>;
+    return Number(row?.cnt ?? 0);
+  }
+
+  public recordFeedback(traceId: string, signal: FeedbackSignal): ProactiveTraceRecord | null {
+    const row = this.db
+      .prepare(`SELECT * FROM proactive_traces WHERE id = ?`)
+      .get(traceId) as Record<string, unknown> | undefined;
+    if (!row) return null;
+
+    this.db
+      .prepare(`UPDATE proactive_traces SET feedback = ? WHERE id = ?`)
+      .run(signal, traceId);
+
+    const category = String(row.category) as ProactiveCategory;
+    const current = this.getCategoryPenalty(category);
+    let nextPenalty = current.penalty;
+    let dismissCount = current.dismissCount;
+    let acceptCount = current.acceptCount;
+
+    if (signal === "accepted") {
+      acceptCount += 1;
+      nextPenalty = Math.max(0, Number((nextPenalty - 0.08).toFixed(3)));
+    } else if (signal === "dismissed") {
+      dismissCount += 1;
+      nextPenalty = Math.min(0.85, Number((nextPenalty + 0.16).toFixed(3)));
+    } else if (signal === "muted_category") {
+      dismissCount += 2;
+      nextPenalty = Math.min(0.95, Number((nextPenalty + 0.45).toFixed(3)));
+    } else if (signal === "snoozed") {
+      nextPenalty = Math.min(0.85, Number((nextPenalty + 0.05).toFixed(3)));
+    }
+
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO category_penalties
+         (category, penalty, dismiss_count, accept_count, updated_at)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(category, nextPenalty, dismissCount, acceptCount, new Date().toISOString());
+
+    return this.listProactiveTraces(50).find((t) => t.id === traceId) ?? null;
+  }
+
+  public getCategoryPenalty(category: ProactiveCategory): {
+    penalty: number;
+    dismissCount: number;
+    acceptCount: number;
+  } {
+    const row = this.db
+      .prepare(`SELECT penalty, dismiss_count, accept_count FROM category_penalties WHERE category = ?`)
+      .get(category) as Record<string, unknown> | undefined;
+
+    if (!row) {
+      return { penalty: 0, dismissCount: 0, acceptCount: 0 };
+    }
+    return {
+      penalty: Number(row.penalty),
+      dismissCount: Number(row.dismiss_count),
+      acceptCount: Number(row.accept_count),
+    };
+  }
+
+  public getAllCategoryPenalties(): Record<string, { penalty: number; dismissCount: number; acceptCount: number }> {
+    const rows = this.db.prepare(`SELECT * FROM category_penalties`).all() as Array<Record<string, unknown>>;
+    const out: Record<string, { penalty: number; dismissCount: number; acceptCount: number }> = {};
+    for (const r of rows) {
+      out[String(r.category)] = {
+        penalty: Number(r.penalty),
+        dismissCount: Number(r.dismiss_count),
+        acceptCount: Number(r.accept_count),
+      };
+    }
+    return out;
+  }
+
+  public setDeviceContext(ctx: DeviceContextSnapshot): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO device_context (id, context_json, updated_at)
+         VALUES (1, ?, ?)`
+      )
+      .run(JSON.stringify(ctx), ctx.updatedAt);
+  }
+
+  public getDeviceContext(): DeviceContextSnapshot {
+    const row = this.db
+      .prepare(`SELECT context_json FROM device_context WHERE id = 1`)
+      .get() as Record<string, unknown> | undefined;
+
+    const now = new Date();
+    const todayPrefix = now.toISOString().slice(0, 10);
+    const since24h = new Date(now.getTime() - 24 * 3600 * 1000).toISOString();
+
+    if (!row) {
+      return {
+        mode: "idle",
+        localHour: now.getHours(),
+        batteryLevel: 0.85,
+        isFocusModeOn: false,
+        inCalendarEvent: false,
+        lastUserReplyMinutesAgo: 30,
+        notificationsSentToday: this.countNotificationsToday(todayPrefix),
+        recentDismissals24h: this.countRecentDismissals(since24h),
+        source: "pwa",
+        updatedAt: now.toISOString(),
+      };
+    }
+
+    const parsed = JSON.parse(String(row.context_json)) as DeviceContextSnapshot;
+    return {
+      ...parsed,
+      notificationsSentToday: this.countNotificationsToday(todayPrefix),
+      recentDismissals24h: this.countRecentDismissals(since24h),
+    };
+  }
+
+  public enqueueMailbox(id: string, channel: string, payload: unknown): void {
+    this.db
+      .prepare(
+        `INSERT INTO inbound_mailbox (id, channel, payload_json, status, created_at)
+         VALUES (?, ?, ?, 'processed', ?)`
+      )
+      .run(id, channel, JSON.stringify(payload), new Date().toISOString());
+  }
+}

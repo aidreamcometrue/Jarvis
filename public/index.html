@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Jarvis" />
+  <meta name="theme-color" content="#0b0d10" />
+  <title>Jarvis · Personal Agent</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot"></span>
+        <span class="title">JARVIS</span>
+        <span class="subtitle">Single Persona</span>
+      </div>
+      <select id="modeSelect" class="mode-pill" aria-label="设备状态">
+        <option value="idle">空闲 · 可轻触达</option>
+        <option value="deep_focus">深度专注 · 防打扰</option>
+        <option value="workout">健身训练 · 零打扰</option>
+        <option value="driving">驾驶中 · 仅急事</option>
+        <option value="dating">约会在场 · 零打扰</option>
+        <option value="meeting">会议中 · 防打扰</option>
+        <option value="commuting">通勤中 · 低成本</option>
+        <option value="sleeping">睡眠 · 仅紧急</option>
+      </select>
+    </header>
+
+    <main class="views">
+      <!-- Tab 1: Single Front-Door Persona Chat -->
+      <section id="view-chat" class="view active">
+        <div id="proactiveBanner" class="proactive-slot"></div>
+        <div id="chatStream" class="chat-stream"></div>
+        <form id="chatForm" class="composer">
+          <button type="button" id="voiceBtn" class="icon-btn" title="语音输入">🎙</button>
+          <input id="chatInput" type="text" autocomplete="off" placeholder="直接对 Jarvis 说（如：我去健身了 / 写今天日记 / 记住别推促销）" />
+          <button type="submit" class="send-btn">发送</button>
+        </form>
+      </section>
+
+      <!-- Tab 2: Persona Diary & Decayed Profile -->
+      <section id="view-diary" class="view">
+        <div class="section-head">
+          <h2>Persona 日记</h2>
+          <button id="consolidateBtn" class="action-btn">写今日日记</button>
+        </div>
+        <div id="diaryList" class="card-stack"></div>
+
+        <div class="section-head" style="margin-top: 20px;">
+          <h2>动态衰减画像（可审阅）</h2>
+        </div>
+        <div id="profileList" class="card-stack"></div>
+      </section>
+
+      <!-- Tab 3: Anti-Disturbance Trace & Silence Benchmark -->
+      <section id="view-bench" class="view">
+        <div class="section-head">
+          <h2>防打扰 Benchmark</h2>
+          <div class="btn-row">
+            <button id="simProactiveBtn" class="ghost-btn">模拟推送测试</button>
+            <button id="runBenchBtn" class="action-btn">运行 24 场景</button>
+          </div>
+        </div>
+        <div id="benchKpis" class="kpi-grid"></div>
+        <div id="benchDetails" class="card-stack"></div>
+
+        <div class="section-head" style="margin-top: 20px;">
+          <h2>实时决策 Trace</h2>
+        </div>
+        <div id="traceList" class="card-stack"></div>
+      </section>
+    </main>
+
+    <nav class="tabbar">
+      <button class="tab active" data-tab="chat">对话</button>
+      <button class="tab" data-tab="diary">日记 & 画像</button>
+      <button class="tab" data-tab="bench">Trace & 评测</button>
+    </nav>
+  </div>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

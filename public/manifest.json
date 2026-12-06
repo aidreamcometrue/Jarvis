@@ -1,0 +1,10 @@
+{
+  "name": "Jarvis Personal Agent",
+  "short_name": "Jarvis",
+  "description": "Low-disturbance Single-Persona Personal Agent with Daily Diary & Silence Benchmark",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0d10",
+  "theme_color": "#0b0d10",
+  "orientation": "portrait"
+}

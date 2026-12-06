@@ -1,0 +1,76 @@
+# Jarvis · Mobile-First Low-Disturbance Personal Agent
+
+> **Single Front-Door Persona · AdTech-Inspired Anti-Disturbance Engine · Auditable Daily Persona Diary · Silence Benchmark · iPhone PWA + Swift Bridge**
+
+Jarvis 是一个面向手机端日常使用的个人智能体框架。它不追求堆砌花哨的多角色群聊或无休止的推送提醒，而是聚焦 2026–2027 年 Personal Agent 最难的三个生产问题：**减少用户打扰（Anti-Disturbance）**、**可审计的记忆衰减与日记反思（Persona Diary）**，以及**单一前台人格隐藏后台多 Worker 复杂度（Single Front-Door Persona）**。
+
+---
+
+## 一、调研 2026 主流开源 PA 后的架构取舍（取其精华，去其糟粕）
+
+| 2026 代表开源项目 | 我们吸收的精华 | 我们果断舍弃的糟粕 |
+| :--- | :--- | :--- |
+| **OpenClaw** | 多通道统一入站模型（PWA / iOS Shortcuts / Webhook） | 臃肿的单体代码库与过宽默认宿主机执行权限 |
+| **NanoClaw** | 极简可审计内核、SQLite 单向事件邮箱、Fail-Closed 门禁 | 每次只读查询都起重量级容器的高延迟开销 |
+| **Hermes Agent** | 人类可读的 Markdown 记忆镜像（`user.md`、`diary/*.md`） | 缺乏移动端交互体感与主动触达误打扰评测 |
+| **Zep/Graphiti + Scallopbot** | 双时间轴非破坏性事实版本化（`valid_until`）+ 睡眠期日记压缩 | 重型图数据库运维门槛与高昂后台写入 Token 成本 |
+| **ProAgentBench / PROEVENT** | 「沉默即基准」两阶段架构：Stage 1 决策何时打扰解耦于 Stage 2 生成内容 | 只测回复流畅度、不测误打扰率（FPIR）的片面评测 |
+
+---
+
+## 二、四大核心差异化能力
+
+1. **Single Front-Door Persona（单一主对话人格 + 隐形后台 Worker）**
+   - 真实使用多 Agent 几天后，用户很快会产生管理疲劳，只想和一个安静可靠的数字人对话。
+   - Jarvis 对外保持单一对话入口，后台按意图静默路由给 `FocusGuard`、`MemoryCurator`、`BriefingSynth`、`TaskPlanner`（涉及支付/发信/删除等外部写操作强制触发 Fail-Closed 人工审批）。
+2. **商业化效用模型改造的防打扰引擎 + 24 场景 Silence Benchmark**
+   - 将商业化广告中的**预期价值 × 负反馈折损**建模迁移至个人主动触达：
+     ```text
+     NetUtility = P(helpful) * (0.55 * Value + 0.45 * Urgency)
+                - ContextLoad(iOS Focus / Driving / Workout / Dating / Sleeping)
+                - Fatigue(SentToday / DailyBudget, RecentDismissals24h)
+                - CategoryPenalty(Online Negative Feedback)
+                - QuietHourPenalty
+     ```
+   - 手机端对每条主动卡片点 **「有帮助 / 少推此类 / 静音该类」**，实时写回 SQLite Trace 并动态提高该类惩罚权重。
+   - 内置 `npm run bench` 24 场景离线对抗评测（驾驶/健身/约会/深夜/预算耗尽/连续拒收退避/紧急航班穿透等），量化 **误打扰率（FPIR）**、**沉默准确率**、**高价值命中率** 与 **P95 延迟**。
+3. **Persona 每日日记 + 双时间轴指数衰减画像**
+   - 一键（或每晚）把当日互动、替你拦下的打扰和负反馈压缩成一篇可读、可审阅的 **Persona 日记**（`data/memory/diary/YYYY-MM-DD.md`）。
+   - 用户画像事实采用 `valid_from / valid_until` 非破坏性版本记录 + 指数半衰期衰减，并实时镜像到 `data/memory/user.md`，100% 透明可删改。
+4. **今日即可在手机端使用（iPhone PWA + Swift 6 iOS Bridge）**
+   - **零外部 npm 依赖**，基于 Node 22 原生 TypeScript + `node:sqlite`，启动即托管暗调极简移动端 PWA（Safari「添加到主屏幕」即类原生体验，支持语音输入）。
+   - `ios/JarvisBridge/` 提供可编译的 **Swift 6 Package** 与 **3 分钟 iPhone 快捷指令自动化指南**，将 iOS 真实专注/驾驶/健身状态同步给防打扰引擎。
+
+---
+
+## 三、3 分钟快速启动与手机端体验
+
+> 环境要求：Node.js `>= 22.12.0`（零 `npm install` 依赖，开箱即跑）。
+
+```bash
+# 1. 启动服务（不配任何 API Key 也可在离线模式完整体验全部防打扰、日记与评测功能）
+npm start
+
+# 2. 运行 24 场景防打扰 Silence Benchmark
+npm run bench
+
+# 3. 运行全部单元测试与端到端 API 测试
+npm test
+```
+
+启动后终端会打印本机局域网地址（如 `http://192.168.x.x:8787`），用 **iPhone Safari** 打开 → 点击分享 → **「添加到主屏幕」** 即可使用。若需接入云端大模型，复制 `.env.example` 为 `.env` 填入 `OPENAI_API_KEY`（兼容 DeepSeek / OpenRouter / Ollama）或 `ANTHROPIC_API_KEY`。
+
+iPhone 专注模式自动上报配置详见：[ios/JarvisBridge/SHORTCUTS_SETUP.md](./ios/JarvisBridge/SHORTCUTS_SETUP.md)。
+
+---
+
+## 四、目录结构与每日开发日志
+
+- `src/proactive/antiDisturbance.ts` — 防打扰效用评分门控与硬保护规则
+- `src/memory/diaryMemory.ts` — 双时间轴指数衰减画像与 Persona 日记引擎
+- `src/core/orchestrator.ts` — Single Front-Door Persona 编排与隐形 Worker 路由
+- `src/eval/` — 24 场景黄金评测集与离线回放 Benchmark
+- `public/` — Mobile-First iPhone PWA（对话 / 日记画像 / Trace 评测三 Tab）
+- `ios/JarvisBridge/` — Swift 6 iOS 设备上下文桥接包与快捷指令配置指南
+- `docs/ARCHITECTURE.md` — 架构决策记录（ADR）
+- `docs/devlogs/` — 每日迭代开发日志（含真实踩坑点与解决办法）

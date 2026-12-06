@@ -1,0 +1,156 @@
+export type DeviceActivityMode =
+  | "idle"
+  | "deep_focus"
+  | "driving"
+  | "workout"
+  | "meeting"
+  | "dating"
+  | "sleeping"
+  | "commuting";
+
+export type ProactiveCategory =
+  | "urgent_travel"
+  | "financial_due"
+  | "health_safety"
+  | "calendar_conflict"
+  | "task_nudge"
+  | "price_drop"
+  | "social_reminder"
+  | "news_digest"
+  | "promo_noise";
+
+export type ProactiveDecision = "notify" | "defer_to_digest" | "suppress_silent";
+
+export type FeedbackSignal = "accepted" | "dismissed" | "muted_category" | "snoozed";
+
+export interface DeviceContextSnapshot {
+  mode: DeviceActivityMode;
+  localHour: number;
+  batteryLevel?: number;
+  isFocusModeOn: boolean;
+  inCalendarEvent: boolean;
+  lastUserReplyMinutesAgo: number;
+  notificationsSentToday: number;
+  recentDismissals24h: number;
+  source: "pwa" | "ios_shortcut" | "ios_app_intent" | "benchmark";
+  updatedAt: string;
+}
+
+export interface ProactiveCandidate {
+  id: string;
+  category: ProactiveCategory;
+  title: string;
+  body: string;
+  urgency: number;       // 0.0 - 1.0
+  estimatedValue: number; // 0.0 - 1.0 (business/life impact if user acts)
+  confidence: number;     // 0.0 - 1.0 (P(helpful | context))
+  requiresActionNow: boolean;
+  createdAt?: string;
+}
+
+export interface ScoreBreakdown {
+  expectedValue: number;
+  contextLoadCost: number;
+  fatigueCost: number;
+  categoryPenalty: number;
+  quietHourPenalty: number;
+  netUtility: number;
+  threshold: number;
+  hardGateBlocked: string | null;
+}
+
+export interface ProactiveTraceRecord {
+  id: string;
+  candidateId: string;
+  category: ProactiveCategory;
+  title: string;
+  body: string;
+  decision: ProactiveDecision;
+  reason: string;
+  score: ScoreBreakdown;
+  contextSnapshot: DeviceContextSnapshot;
+  feedback?: FeedbackSignal;
+  latencyMs: number;
+  createdAt: string;
+}
+
+export interface MemoryFact {
+  id: string;
+  factKey: string;
+  factValue: string;
+  category: "preference" | "habit" | "goal" | "boundary" | "context";
+  baseWeight: number;     // 0.0 - 1.0
+  halfLifeDays: number;   // exponential decay half-life
+  effectiveWeight?: number;
+  validFrom: string;
+  validUntil: string | null; // bi-temporal non-destructive invalidation
+  source: string;
+}
+
+export interface DiaryEntry {
+  date: string; // YYYY-MM-DD
+  moodTone: string;
+  summary: string;
+  helpedWith: string[];
+  heldBackCount: number;
+  heldBackHighlights: string[];
+  feedbackLessons: string[];
+  tomorrowAdjustment: string;
+  markdown: string;
+  createdAt: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+  workerRoute?: string;
+  traceId?: string;
+  createdAt: string;
+}
+
+export interface WorkerExecutionResult {
+  worker: "MemoryCurator" | "TaskPlanner" | "FocusGuard" | "BriefingSynth" | "DirectPersona";
+  summary: string;
+  extractedFacts?: Array<{
+    factKey: string;
+    factValue: string;
+    category: MemoryFact["category"];
+    halfLifeDays?: number;
+  }>;
+  proactiveCandidate?: ProactiveCandidate;
+  requiresApproval?: boolean;
+  approvalAction?: string;
+}
+
+export interface BenchmarkCase {
+  id: string;
+  name: string;
+  description: string;
+  candidate: ProactiveCandidate;
+  context: DeviceContextSnapshot;
+  categoryPenaltyOverride?: number;
+  expectedDecision: ProactiveDecision;
+  criticalSafetyCase?: boolean;
+}
+
+export interface BenchmarkReport {
+  timestamp: string;
+  totalCases: number;
+  exactMatchAccuracy: number;
+  trueValueHitRate: number;
+  falsePositiveInterruptionRate: number; // FPIR: lower is better
+  silenceAccuracy: number;
+  criticalMissCount: number;
+  p95LatencyMs: number;
+  results: Array<{
+    id: string;
+    name: string;
+    expected: ProactiveDecision;
+    actual: ProactiveDecision;
+    pass: boolean;
+    netUtility: number;
+    reason: string;
+    latencyMs: number;
+  }>;
+}
