@@ -157,6 +157,74 @@ export interface BalanceSnapshot {
   openCounts: { workP0: number; workTotal: number; lifeTotal: number };
 }
 
+export interface PendingAskOption {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export interface PendingAsk {
+  id: string;
+  question: string;
+  contextSummary: string;
+  options: PendingAskOption[];
+  status: "pending" | "answered" | "expired" | "dismissed";
+  selectedOptionId: string | null;
+  answerNote: string | null;
+  waitMode: "non_blocking" | "blocking";
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export interface WatchConcern {
+  id: string;
+  domain: LifeWorkDomain;
+  title: string;
+  watchTarget: string;
+  pushPolicy: "asked" | "always"; // Persona pattern: "asked" = silent unless high-value event triggers notify
+  status: "watching" | "reported_closed";
+  evidenceReport: string | null;
+  createdAt: string;
+  closedAt: string | null;
+}
+
+export interface JarvisViewStat {
+  label: string;
+  value: string;
+}
+
+export interface JarvisViewItem {
+  type: "stat_grid" | "progress" | "row" | "markdown";
+  key?: string;
+  stats?: JarvisViewStat[];
+  label?: string;
+  ratio?: number;
+  detail?: string;
+  title?: string;
+  subtitle?: string;
+  text?: string;
+  action?: {
+    id: string;
+    label: string;
+    endpoint: string;
+    payload: Record<string, unknown>;
+  };
+}
+
+export interface JarvisViewCard {
+  id: string;
+  title: string;
+  fallback: string; // Mandatory plain-text fallback for text-only channels
+  items: JarvisViewItem[];
+}
+
+export interface ContextDeltaSnapshot {
+  timestamp: string;
+  isFull: boolean;
+  changedFields: Record<string, unknown>;
+  renderedBlock: string;
+}
+
 export interface WorkerExecutionResult {
   worker:
     | "MemoryCurator"

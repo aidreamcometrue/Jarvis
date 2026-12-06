@@ -7,12 +7,16 @@ import { AntiDisturbanceEngine } from "../proactive/antiDisturbance.ts";
 import type { JarvisStore } from "../storage/db.ts";
 import type {
   ChatMessage,
+  ContextDeltaSnapshot,
   DeviceActivityMode,
   DeviceContextSnapshot,
+  PendingAsk,
   ProactiveCandidate,
   ProactiveTraceRecord,
+  WatchConcern,
   WorkerExecutionResult,
 } from "../types.ts";
+import { ContextSnapshotter } from "./contextSnapshot.ts";
 
 const PERSONA_SYSTEM_PROMPT = `You are Jarvis, a restrained, sharp, low-noise personal AI companion.
 Principles:
@@ -28,19 +32,23 @@ Principles:
  * with fail-closed write approval boundaries.
  */
 export class JarvisOrchestrator {
+  private readonly config: JarvisConfig;
   private readonly store: JarvisStore;
   private readonly memory: DiaryMemoryEngine;
   private readonly balance: LifeWorkBalanceEngine;
   private readonly antiDisturbance: AntiDisturbanceEngine;
   private readonly llm: LLMProvider;
+  private readonly snapshotter: ContextSnapshotter;
   private readonly activeLeases = new Set<string>();
 
   constructor(config: JarvisConfig, store: JarvisStore) {
+    this.config = config;
     this.store = store;
     this.memory = new DiaryMemoryEngine(store);
     this.balance = new LifeWorkBalanceEngine(store);
     this.antiDisturbance = new AntiDisturbanceEngine(config);
     this.llm = new LLMProvider(config);
+    this.snapshotter = new ContextSnapshotter();
   }
 
   public getMemoryEngine(): DiaryMemoryEngine {
@@ -64,6 +72,9 @@ export class JarvisOrchestrator {
     assistantMessage: ChatMessage;
     workerResult: WorkerExecutionResult;
     context: DeviceContextSnapshot;
+    contextDelta: ContextDeltaSnapshot;
+    pendingAsk?: PendingAsk;
+    createdConcern?: WatchConcern;
   }> {
     const leaseKey = "chat_turn";
     if (this.activeLeases.has(leaseKey)) {
@@ -88,7 +99,10 @@ export class JarvisOrchestrator {
       this.store.setDeviceContext(ctx);
 
       // Silent internal routing (invisible multi-worker execution)
-      const workerResult = this.routeAndRunSilentWorker(text.trim(), ctx);
+      const { workerResult, pendingAsk, createdConcern } = this.routeAndRunSilentWorker(
+        text.trim(),
+        ctx
+      );
 
       // Persist extracted user facts non-destructively
       if (workerResult.extractedFacts) {
@@ -103,10 +117,19 @@ export class JarvisOrchestrator {
         }
       }
 
+      // Compute compact Persona-style delta snapshot (only changed fields)
+      const contextDelta = this.snapshotter.capture({
+        device: this.store.getDeviceContext(),
+        balance: this.balance.computeBalanceSnapshot(),
+        openAsks: this.store.listPendingAsks(true),
+        watchingConcerns: this.store.listConcerns(true),
+        dailyBudgetLimit: this.config.dailyInterruptionBudget,
+      });
+
       const rankedProfile = this.memory.getRankedProfile();
       const history = this.store.getRecentMessages(12);
       const llmRes = await this.llm.generate({
-        systemPrompt: PERSONA_SYSTEM_PROMPT,
+        systemPrompt: `${PERSONA_SYSTEM_PROMPT}\n\n${contextDelta.renderedBlock}`,
         history,
         userMessage: text.trim(),
         activeFacts: rankedProfile,
@@ -127,6 +150,9 @@ export class JarvisOrchestrator {
         assistantMessage,
         workerResult,
         context: this.store.getDeviceContext(),
+        contextDelta,
+        pendingAsk,
+        createdConcern,
       };
     } finally {
       this.activeLeases.delete(leaseKey);
@@ -152,7 +178,11 @@ export class JarvisOrchestrator {
   private routeAndRunSilentWorker(
     text: string,
     ctx: DeviceContextSnapshot
-  ): WorkerExecutionResult {
+  ): {
+    workerResult: WorkerExecutionResult;
+    pendingAsk?: PendingAsk;
+    createdConcern?: WatchConcern;
+  } {
     const lower = text.toLowerCase();
 
     // 1. FocusGuard Worker: detect activity mode switches from natural language
@@ -172,58 +202,111 @@ export class JarvisOrchestrator {
       };
       this.store.setDeviceContext(updated);
       return {
-        worker: "FocusGuard",
-        summary: `已切换设备保护模式为「${modeMatch.label}」。非生命/行程紧急提醒将全部静默拦截并沉入日终简报，等你空下来再看。`,
+        workerResult: {
+          worker: "FocusGuard",
+          summary: `已切换设备保护模式为「${modeMatch.label}」。非生命/行程紧急提醒将全部静默拦截并沉入日终简报，等你空下来再看。`,
+        },
       };
     }
 
     // 2. BalanceCoach Worker: detect life/work telemetry, commitment capture, or balance check
     const balanceResult = this.tryHandleBalanceIntent(text);
     if (balanceResult) {
-      return balanceResult;
+      return { workerResult: balanceResult };
     }
 
-    // 3. BriefingSynth Worker: diary or digest request
-    if (/(日记|diary|复盘|简报|digest|今天拦了|今天帮)/i.test(text)) {
-      const entry = this.memory.writeDailyDiary();
+    // 3. BriefingSynth Worker: Persona-style watch concern ("帮我盯着..." / "关注一下...")
+    if (/(帮我盯|盯着|关注一下|有变化告诉我|watch )/i.test(text)) {
+      const target = text.replace(/^(请)?(帮我盯着|帮我盯|盯着|关注一下)[：:\s]*/, "").trim();
+      const domain = /(机票|天气|体检|降价|快递|房租|手冲|咖啡)/.test(target) ? "life" : "work";
+      const concern: WatchConcern = {
+        id: `cnc_${randomUUID().slice(0, 8)}`,
+        domain,
+        title: target.slice(0, 48),
+        watchTarget: target,
+        pushPolicy: "asked",
+        status: "watching",
+        evidenceReport: null,
+        createdAt: new Date().toISOString(),
+        closedAt: null,
+      };
+      this.store.saveConcern(concern);
       return {
-        worker: "BriefingSynth",
-        summary: `已为你整理今日 Persona 日记（${entry.date} · ${entry.moodTone}）：\n\n${entry.summary}\n\n**明日策略微调**：${entry.tomorrowAdjustment}\n\n（完整 Markdown 日记已同步到「日记」页，随时可审阅修改。）`,
+        createdConcern: concern,
+        workerResult: {
+          worker: "BriefingSynth",
+          summary: `已登记安静关注项（${concern.id} · push=asked）：「${concern.title}」。\n巡检没事绝不打扰，有确切进展或证据时才会按防打扰门控向你汇报并关闭。`,
+        },
       };
     }
 
-    // 3. MemoryCurator Worker: explicit preference / boundary / remember statement
+    // 4. BriefingSynth Worker: diary or digest request
+    if (/(日记|diary|复盘|简报|digest|今天拦了|今天帮)/i.test(text)) {
+      const entry = this.memory.writeDailyDiary();
+      return {
+        workerResult: {
+          worker: "BriefingSynth",
+          summary: `已为你整理今日 Persona 日记（${entry.date} · ${entry.moodTone}）：\n\n${entry.summary}\n\n**明日策略微调**：${entry.tomorrowAdjustment}\n\n（完整 Markdown 日记已同步到「日记」页，随时可审阅修改。）`,
+        },
+      };
+    }
+
+    // 5. MemoryCurator Worker: explicit preference / boundary / remember statement
     if (/(记住|别再|不要打扰|偏好|喜欢|我习惯|remember|prefer|mute)/i.test(text)) {
       const isBoundary = /(别再|不要|禁止|静音|mute|don't)/i.test(text);
       const factKey = isBoundary ? "user_boundary" : "user_preference";
       return {
-        worker: "MemoryCurator",
-        summary: `明白，我已将这条${isBoundary ? "边界红线" : "偏好"}写入可审计画像（带指数衰减与版本历史），后续主动触达会自动遵守。`,
-        extractedFacts: [
-          {
-            factKey: `${factKey}_${Date.now().toString().slice(-4)}`,
-            factValue: text.replace(/^(请)?(记住|帮我记一下)[：:，,\s]*/, "").trim(),
-            category: isBoundary ? "boundary" : "preference",
-            halfLifeDays: isBoundary ? 180 : 45,
-          },
-        ],
+        workerResult: {
+          worker: "MemoryCurator",
+          summary: `明白，我已将这条${isBoundary ? "边界红线" : "偏好"}写入可审计画像（带指数衰减与版本历史），后续主动触达会自动遵守。`,
+          extractedFacts: [
+            {
+              factKey: `${factKey}_${Date.now().toString().slice(-4)}`,
+              factValue: text.replace(/^(请)?(记住|帮我记一下)[：:，,\s]*/, "").trim(),
+              category: isBoundary ? "boundary" : "preference",
+              halfLifeDays: isBoundary ? 180 : 45,
+            },
+          ],
+        },
       };
     }
 
-    // 4. TaskPlanner Worker: fail-closed external action guard
+    // 6. TaskPlanner Worker: fail-closed non-blocking mobile approval card (Persona wait:false pattern)
     if (/(发送邮件|下单|转账|支付|发消息给|删除|send email|purchase|pay|delete)/i.test(lower)) {
+      const ask: PendingAsk = {
+        id: `ask_${randomUUID().slice(0, 8)}`,
+        question: `确认执行高风险外部写操作？`,
+        contextSummary: `待确认指令：「${text.slice(0, 80)}」（批准前不会产生外部副作用）`,
+        options: [
+          { id: "approve", label: "批准执行", description: "授权本次外部动作" },
+          { id: "draft_only", label: "仅存草稿", description: "保留方案不外发" },
+          { id: "reject", label: "取消操作", description: "直接放弃不执行" },
+        ],
+        status: "pending",
+        selectedOptionId: null,
+        answerNote: null,
+        waitMode: "non_blocking",
+        createdAt: new Date().toISOString(),
+        resolvedAt: null,
+      };
+      this.store.savePendingAsk(ask);
       return {
-        worker: "TaskPlanner",
-        summary: `检测到高风险外部写操作意图。遵循 Fail-Closed 安全原则，我不会擅自执行外部支付、发信或删除动作；已为你准备好待确认草稿，需你在手机端明确点击批准后才会放行。`,
-        requiresApproval: true,
-        approvalAction: text.slice(0, 80),
+        pendingAsk: ask,
+        workerResult: {
+          worker: "TaskPlanner",
+          summary: `检测到高风险外部写操作，已生成**非阻塞确认卡片**（${ask.id}）。\n我不会阻塞你继续聊别的事——你有空时在手机卡片点选「批准 / 仅存草稿 / 取消」即可，未批准前绝不私自执行。`,
+          requiresApproval: true,
+          approvalAction: text.slice(0, 80),
+        },
       };
     }
 
-    // 5. DirectPersona: lightweight response without unnecessary worker overhead
+    // 7. DirectPersona: lightweight response without unnecessary worker overhead
     return {
-      worker: "DirectPersona",
-      summary: "",
+      workerResult: {
+        worker: "DirectPersona",
+        summary: "",
+      },
     };
   }
 

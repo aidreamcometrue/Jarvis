@@ -8,6 +8,8 @@ const state = {
   traces: [],
   balance: null,
   commitments: [],
+  pendingAsks: [],
+  concerns: [],
   llm: null,
   bench: null,
 };
@@ -37,6 +39,8 @@ async function refreshState() {
   state.traces = data.traces;
   state.balance = data.balance;
   state.commitments = data.commitments || [];
+  state.pendingAsks = data.pendingAsks || [];
+  state.concerns = data.concerns || [];
   state.llm = data.llm;
 
   $("#modeSelect").value = state.context.mode;
@@ -138,29 +142,63 @@ function renderChat() {
 
 function renderProactiveBanner() {
   const slot = $("#proactiveBanner");
-  const activeAlert = state.traces.find((t) => t.decision === "notify" && !t.feedback);
-  if (!activeAlert) {
-    slot.innerHTML = "";
-    return;
+  const blocks = [];
+
+  // Persona-style non-blocking approval cards (wait: false)
+  const openAsk = state.pendingAsks[0];
+  if (openAsk) {
+    blocks.push(`
+      <div class="proactive-card">
+        <div class="proactive-meta">
+          <span>待你拍板（非阻塞卡片）</span>
+          <span class="mono">${escapeHtml(openAsk.id)}</span>
+        </div>
+        <div class="proactive-title">${escapeHtml(openAsk.question)}</div>
+        <div class="proactive-body">${escapeHtml(openAsk.contextSummary)}</div>
+        <div class="feedback-row">
+          ${openAsk.options
+            .map(
+              (o) =>
+                `<button class="fb-btn ${o.id === "approve" ? "good" : o.id === "reject" ? "mute" : ""}" data-ask="${openAsk.id}" data-opt="${o.id}">${escapeHtml(o.label)}</button>`
+            )
+            .join("")}
+        </div>
+      </div>
+    `);
   }
 
-  slot.innerHTML = `
-    <div class="proactive-card">
-      <div class="proactive-meta">
-        <span>主动轻触达 · ${escapeHtml(activeAlert.category)}</span>
-        <span class="mono">Net=${activeAlert.score.netUtility}</span>
+  const activeAlert = state.traces.find((t) => t.decision === "notify" && !t.feedback);
+  if (activeAlert) {
+    blocks.push(`
+      <div class="proactive-card">
+        <div class="proactive-meta">
+          <span>主动轻触达 · ${escapeHtml(activeAlert.category)}</span>
+          <span class="mono">Net=${activeAlert.score.netUtility}</span>
+        </div>
+        <div class="proactive-title">${escapeHtml(activeAlert.title)}</div>
+        <div class="proactive-body">${escapeHtml(activeAlert.body)}</div>
+        <div class="feedback-row">
+          <button class="fb-btn good" data-fb="accepted" data-id="${activeAlert.id}">有帮助</button>
+          <button class="fb-btn" data-fb="dismissed" data-id="${activeAlert.id}">少推此类</button>
+          <button class="fb-btn mute" data-fb="muted_category" data-id="${activeAlert.id}">静音该类</button>
+        </div>
       </div>
-      <div class="proactive-title">${escapeHtml(activeAlert.title)}</div>
-      <div class="proactive-body">${escapeHtml(activeAlert.body)}</div>
-      <div class="feedback-row">
-        <button class="fb-btn good" data-fb="accepted" data-id="${activeAlert.id}">有帮助</button>
-        <button class="fb-btn" data-fb="dismissed" data-id="${activeAlert.id}">少推此类</button>
-        <button class="fb-btn mute" data-fb="muted_category" data-id="${activeAlert.id}">静音该类</button>
-      </div>
-    </div>
-  `;
+    `);
+  }
 
-  slot.querySelectorAll(".fb-btn").forEach((btn) => {
+  slot.innerHTML = blocks.join("");
+
+  slot.querySelectorAll("[data-ask]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      await api(`/api/asks/${btn.dataset.ask}/resolve`, {
+        method: "POST",
+        body: JSON.stringify({ selectedOptionId: btn.dataset.opt }),
+      });
+      await refreshState();
+    });
+  });
+
+  slot.querySelectorAll(".fb-btn[data-fb]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       await api("/api/feedback", {
         method: "POST",

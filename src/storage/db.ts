@@ -10,8 +10,10 @@ import type {
   DiaryEntry,
   FeedbackSignal,
   MemoryFact,
+  PendingAsk,
   ProactiveCategory,
   ProactiveTraceRecord,
+  WatchConcern,
 } from "../types.ts";
 
 export class JarvisStore {
@@ -133,6 +135,33 @@ export class JarvisStore {
         meeting_count INTEGER NOT NULL DEFAULT 0,
         deep_work_minutes INTEGER NOT NULL DEFAULT 0,
         updated_at TEXT NOT NULL
+      );
+
+      -- Non-blocking mobile confirmation cards (Persona wait:false ask_user pattern)
+      CREATE TABLE IF NOT EXISTS pending_asks (
+        id TEXT PRIMARY KEY,
+        question TEXT NOT NULL,
+        context_summary TEXT NOT NULL,
+        options_json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        selected_option_id TEXT,
+        answer_note TEXT,
+        wait_mode TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        resolved_at TEXT
+      );
+
+      -- Evidence-gated watch concerns (Persona kind="concern" + push="asked" quiet watcher pattern)
+      CREATE TABLE IF NOT EXISTS watch_concerns (
+        id TEXT PRIMARY KEY,
+        domain TEXT NOT NULL,
+        title TEXT NOT NULL,
+        watch_target TEXT NOT NULL,
+        push_policy TEXT NOT NULL,
+        status TEXT NOT NULL,
+        evidence_report TEXT,
+        created_at TEXT NOT NULL,
+        closed_at TEXT
       );
     `);
   }
@@ -646,5 +675,135 @@ export class JarvisStore {
         t.deepWorkMinutes,
         t.updatedAt
       );
+  }
+
+  public savePendingAsk(ask: PendingAsk): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO pending_asks
+         (id, question, context_summary, options_json, status, selected_option_id,
+          answer_note, wait_mode, created_at, resolved_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        ask.id,
+        ask.question,
+        ask.contextSummary,
+        JSON.stringify(ask.options),
+        ask.status,
+        ask.selectedOptionId,
+        ask.answerNote,
+        ask.waitMode,
+        ask.createdAt,
+        ask.resolvedAt
+      );
+  }
+
+  public listPendingAsks(onlyOpen = false): PendingAsk[] {
+    const rows = (
+      onlyOpen
+        ? this.db
+            .prepare(`SELECT * FROM pending_asks WHERE status = 'pending' ORDER BY created_at DESC`)
+            .all()
+        : this.db.prepare(`SELECT * FROM pending_asks ORDER BY created_at DESC LIMIT 30`).all()
+    ) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      question: String(r.question),
+      contextSummary: String(r.context_summary),
+      options: JSON.parse(String(r.options_json)),
+      status: r.status as PendingAsk["status"],
+      selectedOptionId: r.selected_option_id ? String(r.selected_option_id) : null,
+      answerNote: r.answer_note ? String(r.answer_note) : null,
+      waitMode: r.wait_mode as PendingAsk["waitMode"],
+      createdAt: String(r.created_at),
+      resolvedAt: r.resolved_at ? String(r.resolved_at) : null,
+    }));
+  }
+
+  public resolvePendingAsk(
+    idOrPrefix: string,
+    selectedOptionId: string,
+    note?: string
+  ): PendingAsk | null {
+    const target = this.listPendingAsks(true).find(
+      (a) => a.id === idOrPrefix || a.id.startsWith(idOrPrefix)
+    );
+    if (!target) return null;
+    const resolved: PendingAsk = {
+      ...target,
+      status: selectedOptionId === "dismiss" ? "dismissed" : "answered",
+      selectedOptionId,
+      answerNote: note ?? null,
+      resolvedAt: new Date().toISOString(),
+    };
+    this.savePendingAsk(resolved);
+    return resolved;
+  }
+
+  public saveConcern(concern: WatchConcern): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO watch_concerns
+         (id, domain, title, watch_target, push_policy, status, evidence_report, created_at, closed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        concern.id,
+        concern.domain,
+        concern.title,
+        concern.watchTarget,
+        concern.pushPolicy,
+        concern.status,
+        concern.evidenceReport,
+        concern.createdAt,
+        concern.closedAt
+      );
+  }
+
+  public listConcerns(onlyWatching = false): WatchConcern[] {
+    const rows = (
+      onlyWatching
+        ? this.db
+            .prepare(`SELECT * FROM watch_concerns WHERE status = 'watching' ORDER BY created_at DESC`)
+            .all()
+        : this.db.prepare(`SELECT * FROM watch_concerns ORDER BY created_at DESC LIMIT 30`).all()
+    ) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      domain: r.domain as WatchConcern["domain"],
+      title: String(r.title),
+      watchTarget: String(r.watch_target),
+      pushPolicy: r.push_policy as WatchConcern["pushPolicy"],
+      status: r.status as WatchConcern["status"],
+      evidenceReport: r.evidence_report ? String(r.evidence_report) : null,
+      createdAt: String(r.created_at),
+      closedAt: r.closed_at ? String(r.closed_at) : null,
+    }));
+  }
+
+  /**
+   * Evidence-gated concern closure (Persona concern_report pattern):
+   * refuses to close a watch concern unless non-empty concrete evidence is recorded.
+   */
+  public closeConcernWithEvidence(idOrPrefix: string, evidenceReport: string): WatchConcern | null {
+    const cleanEvidence = evidenceReport.trim();
+    if (cleanEvidence.length < 4) {
+      throw new Error("Evidence gate rejected closure: concrete evidence summary is required.");
+    }
+    const target = this.listConcerns(true).find(
+      (c) => c.id === idOrPrefix || c.id.startsWith(idOrPrefix)
+    );
+    if (!target) return null;
+    const closed: WatchConcern = {
+      ...target,
+      status: "reported_closed",
+      evidenceReport: cleanEvidence,
+      closedAt: new Date().toISOString(),
+    };
+    this.saveConcern(closed);
+    return closed;
   }
 }

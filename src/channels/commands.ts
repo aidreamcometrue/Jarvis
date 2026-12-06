@@ -1,6 +1,7 @@
 import type { JarvisConfig } from "../config.ts";
 import type { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark } from "../eval/benchmark.ts";
+import { runRuntimeConformance } from "../runtime/conformance.ts";
 import type { JarvisStore } from "../storage/db.ts";
 import type { DeviceActivityMode, ProactiveTraceRecord } from "../types.ts";
 
@@ -184,6 +185,28 @@ export async function handleChannelInput(
         ).toFixed(2)})`
     );
     return { replyText: `动态衰减画像（按权重排序）：\n${lines.join("\n")}` };
+  }
+
+  if (trimmed === "/concerns") {
+    const list = store.listConcerns(true);
+    if (list.length === 0) {
+      return { replyText: "当前无进行中的安静关注项（可直接说「帮我盯着...」登记）。" };
+    }
+    return {
+      replyText:
+        "安静关注项（push=asked，有确切进展才打扰）：\n" +
+        list.map((c) => `- [${c.domain}] ${c.title} (${c.id})`).join("\n"),
+    };
+  }
+
+  if (trimmed === "/conformance") {
+    const r = await runRuntimeConformance();
+    return {
+      replyText: [
+        `Runtime Conformance (${r.passed}/${r.total} 通过)`,
+        ...r.checks.map((c) => `${c.pass ? "✔" : "✘"} [${c.id}] ${c.name}`),
+      ].join("\n"),
+    };
   }
 
   if (trimmed === "/bench") {

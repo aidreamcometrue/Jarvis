@@ -8,6 +8,7 @@ import { FeishuChannelAdapter } from "../src/channels/feishu.ts";
 import { TelegramChannelAdapter } from "../src/channels/telegram.ts";
 import { JarvisOrchestrator } from "../src/core/orchestrator.ts";
 import { extractGeminiInteractionText } from "../src/llm/provider.ts";
+import { runRuntimeConformance } from "../src/runtime/conformance.ts";
 import { runSilenceBenchmark } from "../src/eval/benchmark.ts";
 import { computeDecayedWeight, DiaryMemoryEngine } from "../src/memory/diaryMemory.ts";
 import { createJarvisServer } from "../src/server/index.ts";
@@ -426,5 +427,12 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  it("passes all 6 Persona-inspired Runtime Conformance invariants", async () => {
+    const report = await runRuntimeConformance();
+    assert.equal(report.total, 6);
+    assert.equal(report.failed, 0, JSON.stringify(report.checks));
+    assert.equal(report.passed, 6);
   });
 });

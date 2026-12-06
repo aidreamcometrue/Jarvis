@@ -15,3 +15,19 @@
 ## ADR-004: Zero-Dependency Node 22 Core + Mobile PWA + Swift 6 iOS Bridge
 - **Context**: Heavy dependency graphs break cross-machine setup and bloat startup time.
 - **Decision**: Build the runtime purely on Node 22 native TypeScript (`--experimental-strip-types`), `node:sqlite`, `node:http`, and `node:test`. Deliver immediate iPhone usability via an installable PWA plus a compilable Swift 6 `JarvisBridge` package for native iOS App Intents / Shortcuts context ingestion.
+
+## ADR-005: Delta-Only Real-Time Context Snapshots (`<jarvis-context>`)
+- **Context**: Repeating unchanged state (mode, budget, open concerns) on every turn wastes prompt tokens and creates context drift.
+- **Decision**: Compute a structured diff snapshot (`ContextSnapshotter`) each turn—emitting full state on Turn 1 and strictly changed fields on subsequent turns.
+
+## ADR-006: Non-Blocking Mobile Confirmation Cards (`wait: false`)
+- **Context**: Blocking a chat turn while waiting for a user to tap "Approve/Reject" on their phone freezes all follow-up messages and background updates.
+- **Decision**: Persist high-risk external write approvals as asynchronous `pending_asks` cards rendered with single-submit mobile actions (`JarvisViewCard` with mandatory plain-text `fallback`), allowing the user to continue chatting uninterrupted until they resolve the card.
+
+## ADR-007: Evidence-Gated Watch Concerns (`push: "asked"`)
+- **Context**: Background watchers that notify on every check create severe notification fatigue, while vague "done" statuses encourage hallucinated completion.
+- **Decision**: Separate `watch_concerns` from ordinary todos with default `pushPolicy: "asked"` (silent unless a verified high-value change clears `AntiDisturbanceEngine`), and enforce non-empty concrete evidence before allowing closure (`closeConcernWithEvidence`).
+
+## ADR-008: Standardized Runtime Conformance Suite
+- **Context**: As providers (Gemini 4 Interactions/Decisions API, OpenAI, Anthropic, offline) and channels (PWA, Telegram, Feishu) evolve, safety and silence invariants must never regress.
+- **Decision**: Maintain an executable `npm run conformance` suite testing delta context shrinking, non-blocking approvals, evidence-gated concern closure, silence gating, privacy firewall isolation, and daily diary consolidation.

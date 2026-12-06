@@ -8,7 +8,9 @@ import { ChannelManager } from "../channels/manager.ts";
 import { loadConfig, type JarvisConfig } from "../config.ts";
 import { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark } from "../eval/benchmark.ts";
+import { runRuntimeConformance } from "../runtime/conformance.ts";
 import { JarvisStore } from "../storage/db.ts";
+import { buildBalanceViewCard, buildPendingAskViewCard } from "../views/mobileCard.ts";
 import type {
   DeviceActivityMode,
   FeedbackSignal,
@@ -115,7 +117,7 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, {
           ok: true,
           service: "jarvis-personal-agent",
-          version: "0.3.0",
+          version: "0.4.0",
           llmProvider: config.llmProvider,
           llmModel:
             config.llmProvider === "gemini"
@@ -138,6 +140,8 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
       }
 
       if (method === "GET" && pathname === "/api/state") {
+        const balance = orchestrator.getBalanceEngine().computeBalanceSnapshot();
+        const pendingAsks = activeStore.listPendingAsks(true);
         return sendJson(res, 200, {
           ok: true,
           context: activeStore.getDeviceContext(),
@@ -147,8 +151,12 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
           traces: activeStore.listProactiveTraces(25),
           penalties: activeStore.getAllCategoryPenalties(),
           channels: channels.getStatuses(),
-          balance: orchestrator.getBalanceEngine().computeBalanceSnapshot(),
+          balance,
+          balanceCard: buildBalanceViewCard(balance),
           commitments: activeStore.listCommitments(),
+          pendingAsks,
+          askCards: pendingAsks.map(buildPendingAskViewCard),
+          concerns: activeStore.listConcerns(false),
           llm: {
             provider: config.llmProvider,
             model:
@@ -361,6 +369,28 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         });
       }
 
+      if (method === "POST" && pathname.startsWith("/api/asks/") && pathname.endsWith("/resolve")) {
+        const askId = pathname.slice("/api/asks/".length, -"/resolve".length);
+        const body = await readBody(req);
+        const selectedOptionId = String(body.selectedOptionId || "dismiss");
+        const note = typeof body.note === "string" ? body.note : undefined;
+        const resolved = activeStore.resolvePendingAsk(askId, selectedOptionId, note);
+        return sendJson(res, resolved ? 200 : 404, { ok: Boolean(resolved), ask: resolved });
+      }
+
+      if (method === "POST" && pathname.startsWith("/api/concerns/") && pathname.endsWith("/close")) {
+        const concernId = pathname.slice("/api/concerns/".length, -"/close".length);
+        const body = await readBody(req);
+        const evidenceReport = String(body.evidenceReport || "");
+        const closed = activeStore.closeConcernWithEvidence(concernId, evidenceReport);
+        return sendJson(res, closed ? 200 : 404, { ok: Boolean(closed), concern: closed });
+      }
+
+      if (method === "GET" && pathname === "/api/conformance") {
+        const report = await runRuntimeConformance();
+        return sendJson(res, 200, { ok: true, report });
+      }
+
       if (method === "GET" && pathname === "/api/benchmark") {
         const report = runSilenceBenchmark();
         return sendJson(res, 200, { ok: true, report });
@@ -392,7 +422,7 @@ if (isMain) {
   server.listen(config.port, config.host, async () => {
     await channels.startAll();
     const lans = getLanAddresses();
-    console.log(`\nJarvis Personal Agent v0.3 running (${config.llmProvider}${config.llmProvider === "gemini" ? `:${config.geminiModel}` : ""} mode)`);
+    console.log(`\nJarvis Personal Agent v0.4 running (${config.llmProvider}${config.llmProvider === "gemini" ? `:${config.geminiModel}` : ""} mode)`);
     console.log(`  Local  : http://localhost:${config.port}`);
     for (const ip of lans) {
       console.log(`  iPhone : http://${ip}:${config.port}  (Safari -> Share -> Add to Home Screen)`);
