@@ -4,6 +4,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ChannelManager } from "../channels/manager.ts";
 import { loadConfig, type JarvisConfig } from "../config.ts";
 import { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark } from "../eval/benchmark.ts";
@@ -71,11 +72,12 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
   server: http.Server;
   store: JarvisStore;
   orchestrator: JarvisOrchestrator;
+  channels: ChannelManager;
 } {
   const activeStore = store ?? new JarvisStore(config.dataDir);
   const orchestrator = new JarvisOrchestrator(config, activeStore);
+  const channels = new ChannelManager(config, activeStore, orchestrator);
 
-  // Seed a subtle welcome fact only on brand-new empty store
   if (activeStore.getActiveFacts().length === 0 && activeStore.getRecentMessages(1).length === 0) {
     orchestrator.getMemoryEngine().recordFact({
       factKey: "communication_style",
@@ -93,6 +95,13 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
       const pathname = url.pathname;
       const method = req.method || "GET";
 
+      // Feishu webhook authenticates via FEISHU_VERIFICATION_TOKEN inside body
+      if (method === "POST" && pathname === "/api/webhooks/feishu") {
+        const body = await readBody(req);
+        const result = await channels.feishu.handleWebhook(body);
+        return sendJson(res, result.status, result.body);
+      }
+
       // Optional API bearer token auth for public tunnel exposure
       if (pathname.startsWith("/api/") && config.apiToken) {
         const auth = req.headers.authorization || "";
@@ -106,9 +115,17 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, {
           ok: true,
           service: "jarvis-personal-agent",
-          version: "0.1.0",
+          version: "0.2.0",
           llmProvider: config.llmProvider,
+          channels: channels.getStatuses(),
           time: new Date().toISOString(),
+        });
+      }
+
+      if (method === "GET" && pathname === "/api/channels") {
+        return sendJson(res, 200, {
+          ok: true,
+          channels: channels.getStatuses(),
         });
       }
 
@@ -121,6 +138,7 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
           diaries: activeStore.listDiaries(10),
           traces: activeStore.listProactiveTraces(25),
           penalties: activeStore.getAllCategoryPenalties(),
+          channels: channels.getStatuses(),
           budget: {
             dailyLimit: config.dailyInterruptionBudget,
             quietHours: `${config.quietStartHour}:00 - ${config.quietEndHour}:00`,
@@ -139,7 +157,6 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, { ok: true, ...result });
       }
 
-      // Unified iOS Shortcuts / App Intents / PWA device context endpoint
       if (method === "POST" && pathname === "/api/context") {
         const body = await readBody(req);
         const prev = activeStore.getDeviceContext();
@@ -167,7 +184,10 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, { ok: true, context: next });
       }
 
-      if (method === "POST" && pathname === "/api/proactive/evaluate") {
+      if (
+        method === "POST" &&
+        (pathname === "/api/proactive/evaluate" || pathname === "/api/proactive/dispatch")
+      ) {
         const body = await readBody(req);
         const candidate: ProactiveCandidate = {
           id: String(body.id || `cand_${randomUUID().slice(0, 8)}`),
@@ -180,7 +200,12 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
           requiresActionNow: Boolean(body.requiresActionNow ?? false),
         };
         const trace = orchestrator.evaluateProactiveEvent(candidate);
-        return sendJson(res, 200, { ok: true, trace });
+        const shouldDispatch =
+          pathname === "/api/proactive/dispatch" || Boolean(body.dispatch);
+        const dispatch = shouldDispatch
+          ? await channels.dispatchIfAllowed(trace)
+          : { dispatchedTo: [], errors: [] };
+        return sendJson(res, 200, { ok: true, trace, dispatch });
       }
 
       if (method === "POST" && pathname === "/api/feedback") {
@@ -239,7 +264,6 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, { ok: true, report });
       }
 
-      // Static Mobile PWA files
       const safeRel = pathname === "/" ? "/index.html" : pathname;
       const targetPath = path.resolve(PUBLIC_DIR, `.${safeRel}`);
       if (targetPath.startsWith(PUBLIC_DIR) && existsSync(targetPath)) {
@@ -256,20 +280,34 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
     }
   });
 
-  return { server, store: activeStore, orchestrator };
+  return { server, store: activeStore, orchestrator, channels };
 }
 
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
   const config = loadConfig();
-  const { server } = createJarvisServer(config);
-  server.listen(config.port, config.host, () => {
+  const { server, channels } = createJarvisServer(config);
+  server.listen(config.port, config.host, async () => {
+    await channels.startAll();
     const lans = getLanAddresses();
-    console.log(`\nJarvis Personal Agent v0.1 running (${config.llmProvider} mode)`);
+    console.log(`\nJarvis Personal Agent v0.2 running (${config.llmProvider} mode)`);
     console.log(`  Local  : http://localhost:${config.port}`);
     for (const ip of lans) {
       console.log(`  iPhone : http://${ip}:${config.port}  (Safari -> Share -> Add to Home Screen)`);
     }
+    for (const ch of channels.getStatuses()) {
+      console.log(
+        `  Channel [${ch.name}]: ${ch.enabled ? `ACTIVE (${ch.mode})` : "disabled (configure in .env)"}`
+      );
+    }
     console.log("");
   });
+
+  const shutdown = async () => {
+    await channels.stopAll();
+    server.close();
+    process.exit(0);
+  };
+  process.on("SIGINT", () => void shutdown());
+  process.on("SIGTERM", () => void shutdown());
 }

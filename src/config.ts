@@ -16,6 +16,25 @@ export interface JarvisConfig {
   quietStartHour: number;
   quietEndHour: number;
   utilityThreshold: number;
+  // Mobile Chat Channel Adapters (V0.2)
+  telegramBotToken: string;
+  telegramApiBase: string;
+  telegramAllowedChatIds: string[];
+  telegramDefaultChatId: string;
+  feishuAppId: string;
+  feishuAppSecret: string;
+  feishuApiBase: string;
+  feishuVerificationToken: string;
+  feishuAllowedOpenIds: string[];
+  feishuDefaultOpenId: string;
+}
+
+function splitCsv(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 function loadDotEnv(cwd: string): void {
@@ -56,5 +75,15 @@ export function loadConfig(cwd = process.cwd()): JarvisConfig {
     quietStartHour: Number(process.env.JARVIS_QUIET_START_HOUR || 23),
     quietEndHour: Number(process.env.JARVIS_QUIET_END_HOUR || 8),
     utilityThreshold: Number(process.env.JARVIS_UTILITY_THRESHOLD || 0.22),
+    telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || "",
+    telegramApiBase: (process.env.TELEGRAM_API_BASE || "https://api.telegram.org").replace(/\/+$/, ""),
+    telegramAllowedChatIds: splitCsv(process.env.TELEGRAM_ALLOWED_CHAT_IDS),
+    telegramDefaultChatId: process.env.TELEGRAM_DEFAULT_CHAT_ID || "",
+    feishuAppId: process.env.FEISHU_APP_ID || "",
+    feishuAppSecret: process.env.FEISHU_APP_SECRET || "",
+    feishuApiBase: (process.env.FEISHU_API_BASE || "https://open.feishu.cn").replace(/\/+$/, ""),
+    feishuVerificationToken: process.env.FEISHU_VERIFICATION_TOKEN || "",
+    feishuAllowedOpenIds: splitCsv(process.env.FEISHU_ALLOWED_OPEN_IDS),
+    feishuDefaultOpenId: process.env.FEISHU_DEFAULT_OPEN_ID || "",
   };
 }

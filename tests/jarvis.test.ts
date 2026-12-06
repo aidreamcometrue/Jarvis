@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { loadConfig } from "../src/config.ts";
+import { FeishuChannelAdapter } from "../src/channels/feishu.ts";
+import { TelegramChannelAdapter } from "../src/channels/telegram.ts";
 import { JarvisOrchestrator } from "../src/core/orchestrator.ts";
 import { runSilenceBenchmark } from "../src/eval/benchmark.ts";
 import { computeDecayedWeight, DiaryMemoryEngine } from "../src/memory/diaryMemory.ts";
@@ -196,9 +198,157 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       assert.equal(benchData.ok, true);
       assert.equal(benchData.report.totalCases, 24);
       assert.equal(benchData.report.falsePositiveInterruptionRate, 0);
+
+      const chRes = await fetch(`${base}/api/channels`);
+      const chData = (await chRes.json()) as { ok: boolean; channels: Array<{ name: string }> };
+      assert.equal(chData.ok, true);
+      assert.equal(chData.channels.length, 2);
+
+      const fsChallenge = await fetch(`${base}/api/webhooks/feishu`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "url_verification", challenge: "verify_xyz_123" }),
+      });
+      const fsBody = (await fsChallenge.json()) as { challenge: string };
+      assert.equal(fsBody.challenge, "verify_xyz_123");
     } finally {
       server.close();
       store.close();
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces Telegram allowlist, slash commands, and inline card negative feedback", async () => {
+    const tmp = makeTempDir();
+    try {
+      const config = {
+        ...loadConfig(),
+        dataDir: tmp,
+        telegramBotToken: "test-token",
+        telegramAllowedChatIds: ["10001"],
+      };
+      const store = new JarvisStore(tmp);
+      const orch = new JarvisOrchestrator(config, store);
+      const tg = new TelegramChannelAdapter(config, store, orch);
+
+      const sentTexts: Array<{ chatId: string; text: string }> = [];
+      const callbacks: string[] = [];
+      const overrides = {
+        sendText: async (chatId: string, text: string) => {
+          sentTexts.push({ chatId, text });
+        },
+        answerCallback: async (_id: string, text: string) => {
+          callbacks.push(text);
+        },
+      };
+
+      // Unauthorized stranger is fail-closed blocked
+      const blocked = await tg.processUpdate(
+        { update_id: 1, message: { message_id: 1, chat: { id: 99999 }, text: "/bench" } },
+        overrides
+      );
+      assert.equal(blocked.blocked, true);
+      assert.equal(sentTexts.length, 0);
+
+      // Authorized user switches mode and runs benchmark
+      const modeRes = await tg.processUpdate(
+        { update_id: 2, message: { message_id: 2, chat: { id: 10001 }, text: "/mode workout" } },
+        overrides
+      );
+      assert.equal(modeRes.handled, true);
+      assert.equal(store.getDeviceContext().mode, "workout");
+
+      // Create a proactive trace and simulate inline "muted_category" click
+      const tr = orch.evaluateProactiveEvent(
+        {
+          id: "tg_t1",
+          category: "price_drop",
+          title: "咖啡豆降价",
+          body: "立减 20",
+          urgency: 0.7,
+          estimatedValue: 0.8,
+          confidence: 0.9,
+          requiresActionNow: false,
+        },
+        { mode: "idle", localHour: 14, notificationsSentToday: 0, recentDismissals24h: 0 }
+      );
+      const fbRes = await tg.processUpdate(
+        {
+          update_id: 3,
+          callback_query: {
+            id: "cb_1",
+            from: { id: 10001 },
+            message: { chat: { id: 10001 }, message_id: 99 },
+            data: `fb:muted_category:${tr.id}`,
+          },
+        },
+        overrides
+      );
+      assert.equal(fbRes.handled, true);
+      assert.ok(callbacks[0]?.includes("muted_category"));
+      assert.ok(store.getCategoryPenalty("price_drop").penalty >= 0.45);
+
+      store.close();
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces Feishu P2P isolation, deduplication, and interactive card feedback", async () => {
+    const tmp = makeTempDir();
+    try {
+      const config = {
+        ...loadConfig(),
+        dataDir: tmp,
+        feishuAppId: "cli_test",
+        feishuAppSecret: "secret_test",
+        feishuVerificationToken: "vtok_abc",
+        feishuAllowedOpenIds: ["ou_owner_1"],
+      };
+      const store = new JarvisStore(tmp);
+      const orch = new JarvisOrchestrator(config, store);
+      const fsAdapter = new FeishuChannelAdapter(config, store, orch);
+
+      const sent: Array<{ openId: string; text: string }> = [];
+      const overrides = {
+        sendText: async (openId: string, text: string) => {
+          sent.push({ openId, text });
+        },
+      };
+
+      // Group message must be ignored (P2P isolation)
+      const grp = await fsAdapter.handleWebhook(
+        {
+          header: { event_id: "ev_grp", event_type: "im.message.receive_v1", token: "vtok_abc" },
+          event: {
+            sender: { sender_id: { open_id: "ou_owner_1" } },
+            message: { message_id: "m1", chat_type: "group", content: JSON.stringify({ text: "/bench" }) },
+          },
+        },
+        overrides
+      );
+      assert.equal(grp.body.ignored, "non_p2p_chat");
+      assert.equal(sent.length, 0);
+
+      // P2P /diary works and duplicate event_id is safely deduplicated
+      const p2pPayload = {
+        header: { event_id: "ev_p2p_1", event_type: "im.message.receive_v1", token: "vtok_abc" },
+        event: {
+          sender: { sender_id: { open_id: "ou_owner_1" } },
+          message: { message_id: "m2", chat_type: "p2p", content: JSON.stringify({ text: "/diary" }) },
+        },
+      };
+      const r1 = await fsAdapter.handleWebhook(p2pPayload, overrides);
+      assert.equal(r1.body.handled, true);
+      assert.equal(sent.length, 1);
+      assert.ok(sent[0].text.includes("Persona Diary"));
+
+      const r2 = await fsAdapter.handleWebhook(p2pPayload, overrides);
+      assert.equal(r2.body.deduplicated, true);
+      assert.equal(sent.length, 1);
+
+      store.close();
+    } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
   });

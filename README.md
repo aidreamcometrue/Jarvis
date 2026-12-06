@@ -37,9 +37,10 @@ Jarvis 是一个面向手机端日常使用的个人智能体框架。它不追�
 3. **Persona 每日日记 + 双时间轴指数衰减画像**
    - 一键（或每晚）把当日互动、替你拦下的打扰和负反馈压缩成一篇可读、可审阅的 **Persona 日记**（`data/memory/diary/YYYY-MM-DD.md`）。
    - 用户画像事实采用 `valid_from / valid_until` 非破坏性版本记录 + 指数半衰期衰减，并实时镜像到 `data/memory/user.md`，100% 透明可删改。
-4. **今日即可在手机端使用（iPhone PWA + Swift 6 iOS Bridge）**
-   - **零外部 npm 依赖**，基于 Node 22 原生 TypeScript + `node:sqlite`，启动即托管暗调极简移动端 PWA（Safari「添加到主屏幕」即类原生体验，支持语音输入）。
-   - `ios/JarvisBridge/` 提供可编译的 **Swift 6 Package** 与 **3 分钟 iPhone 快捷指令自动化指南**，将 iOS 真实专注/驾驶/健身状态同步给防打扰引擎。
+4. **今日即可在手机端使用（iPhone PWA + Telegram/飞书 Bot + Swift 6 Bridge）**
+   - **最简手机聊天入口（V0.2 新增）**：内置 **Telegram Long-Polling Bot**（无需公网 IP/域名，手机 5G 随时聊）与 **独立个人飞书 Bot Webhook**（强制 P2P 私聊隔离），支持 `/mode`、`/diary`、`/bench`、`/test_push` 快捷指令及主动卡片内联反馈按钮，配置见 [docs/MOBILE_BOT_SETUP.md](./docs/MOBILE_BOT_SETUP.md)。
+   - **Mobile-First PWA**：零外部 npm 依赖，基于 Node 22 原生 TypeScript + `node:sqlite`，Safari「添加到主屏幕」即类原生暗调体验，支持语音输入。
+   - **Swift 6 iOS Bridge**：`ios/JarvisBridge/` 提供可编译的 Swift 6 Package 与 3 分钟 iPhone 快捷指令自动化同步指南。
 
 ---
 
@@ -66,6 +67,7 @@ iPhone 专注模式自动上报配置详见：[ios/JarvisBridge/SHORTCUTS_SETUP.
 
 ## 四、目录结构与每日开发日志
 
+- `src/channels/` — 统一移动端聊天渠道网关（Telegram 长轮询 + 独立飞书 Bot + 通用快捷指令）
 - `src/proactive/antiDisturbance.ts` — 防打扰效用评分门控与硬保护规则
 - `src/memory/diaryMemory.ts` — 双时间轴指数衰减画像与 Persona 日记引擎
 - `src/core/orchestrator.ts` — Single Front-Door Persona 编排与隐形 Worker 路由
