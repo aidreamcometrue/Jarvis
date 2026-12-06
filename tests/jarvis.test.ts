@@ -7,6 +7,7 @@ import { loadConfig } from "../src/config.ts";
 import { FeishuChannelAdapter } from "../src/channels/feishu.ts";
 import { TelegramChannelAdapter } from "../src/channels/telegram.ts";
 import { JarvisOrchestrator } from "../src/core/orchestrator.ts";
+import { extractGeminiInteractionText } from "../src/llm/provider.ts";
 import { runSilenceBenchmark } from "../src/eval/benchmark.ts";
 import { computeDecayedWeight, DiaryMemoryEngine } from "../src/memory/diaryMemory.ts";
 import { createJarvisServer } from "../src/server/index.ts";
@@ -346,6 +347,80 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       const r2 = await fsAdapter.handleWebhook(p2pPayload, overrides);
       assert.equal(r2.body.deduplicated, true);
       assert.equal(sent.length, 1);
+
+      store.close();
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("extracts text cleanly from official Gemini Interactions API v1 steps schema", () => {
+    const mockPayload = {
+      id: "int_123",
+      status: "completed",
+      steps: [
+        { type: "thought", summary: [{ type: "text", text: "internal reasoning" }] },
+        {
+          type: "model_output",
+          content: [
+            { type: "text", text: "今晚睡眠不足，已延后非 P0 工作。" },
+            { type: "text", text: "优先休息。" },
+          ],
+        },
+      ],
+    };
+    const text = extractGeminiInteractionText(mockPayload);
+    assert.equal(text, "今晚睡眠不足，已延后非 P0 工作。\n优先休息。");
+  });
+
+  it("enforces Life×Work privacy firewall, burnout brake, presence shield, and 24h anti-nagging cooldown", async () => {
+    const tmp = makeTempDir();
+    try {
+      const config = { ...loadConfig(), dataDir: tmp };
+      const store = new JarvisStore(tmp);
+      const orch = new JarvisOrchestrator(config, store);
+      const bal = orch.getBalanceEngine();
+
+      const w1 = bal.addCommitment({
+        domain: "work",
+        priority: "P0",
+        title: "完成核心架构评审稿",
+      });
+      bal.addCommitment({
+        domain: "life",
+        priority: "P1",
+        title: "周六上午体检与训练",
+      });
+
+      // Privacy firewall: work_outbound strips 100% of life domain commitments
+      const workOnly = bal.getCommitmentsForScope("work_outbound");
+      assert.equal(workOnly.length, 1);
+      assert.equal(workOnly[0].domain, "work");
+
+      // Presence shield: workout mode blocks work nudges
+      const duringWorkout = bal.buildGentleNudgeCandidate({
+        ...store.getDeviceContext(),
+        mode: "workout",
+      });
+      assert.equal(duringWorkout.candidate, null);
+      assert.ok(duringWorkout.suppressedReason?.includes("在场保护"));
+
+      // Well-rested idle window emits 1 focused P0 work nudge, then 24h cooldown blocks repeat nagging
+      bal.updateTelemetry({ sleepHours: 7.5, workHours: 4.0, meetingCount: 1 });
+      const idleCtx = { ...store.getDeviceContext(), mode: "idle" as const };
+      const firstNudge = bal.buildGentleNudgeCandidate(idleCtx);
+      assert.ok(firstNudge.candidate?.title.includes("完成核心架构评审稿"));
+
+      store.markCommitmentNudged(w1.id);
+      const secondNudge = bal.buildGentleNudgeCandidate(idleCtx);
+      assert.equal(secondNudge.candidate, null);
+      assert.ok(secondNudge.suppressedReason?.includes("反催命冷却中"));
+
+      // Burnout brake activates when sleep < 6h (natural language check-in via chat)
+      const chatRes = await orch.handleUserMessage("昨晚睡了5.5小时，今天开了6个会工作了10小时");
+      assert.equal(chatRes.workerResult.worker, "BalanceCoach");
+      assert.equal(bal.computeBalanceSnapshot().burnoutBrakeActive, true);
+      assert.equal(bal.computeBalanceSnapshot().mode, "burnout_brake");
 
       store.close();
     } finally {

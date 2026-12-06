@@ -6,6 +6,9 @@ const state = {
   profile: [],
   diaries: [],
   traces: [],
+  balance: null,
+  commitments: [],
+  llm: null,
   bench: null,
 };
 
@@ -32,12 +35,79 @@ async function refreshState() {
   state.profile = data.profile;
   state.diaries = data.diaries;
   state.traces = data.traces;
+  state.balance = data.balance;
+  state.commitments = data.commitments || [];
+  state.llm = data.llm;
 
   $("#modeSelect").value = state.context.mode;
   renderChat();
   renderProactiveBanner();
+  renderBalance();
   renderDiaryAndProfile();
   renderTraces();
+}
+
+function renderBalance() {
+  const hero = $("#balanceHero");
+  const b = state.balance;
+  if (!b) return;
+  const badgeClass = b.burnoutBrakeActive ? "defer_to_digest" : "notify";
+  const modelLabel = state.llm ? `${state.llm.provider}:${state.llm.model}` : "offline";
+
+  hero.innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <strong>${escapeHtml(b.headline)}</strong>
+        <span class="badge ${badgeClass}">${escapeHtml(b.mode)}</span>
+      </div>
+      <div class="muted">${escapeHtml(b.guidance)}</div>
+      <div class="mono muted" style="margin-top:8px;">
+        工作负荷 ${b.workLoadScore}/100 · 生活活力 ${b.lifeVitalityScore}/100 · 模型 ${escapeHtml(modelLabel)}
+      </div>
+      ${
+        b.topFocusCommitment
+          ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">
+               <span class="muted">当前唯一聚焦：</span>
+               <strong>[${escapeHtml(b.topFocusCommitment.domain)} ${escapeHtml(b.topFocusCommitment.priority)}] ${escapeHtml(b.topFocusCommitment.title)}</strong>
+             </div>`
+          : ""
+      }
+    </div>
+  `;
+
+  if (b.telemetry.sleepHours !== null) $("#sleepInput").value = b.telemetry.sleepHours;
+  $("#workInput").value = b.telemetry.workHours || "";
+  $("#meetingInput").value = b.telemetry.meetingCount || "";
+  $("#workoutInput").checked = Boolean(b.telemetry.workoutDone);
+
+  const list = $("#commitList");
+  const openItems = state.commitments.filter((c) => c.status !== "done");
+  if (openItems.length === 0) {
+    list.innerHTML = `<div class="card muted">暂无未完成承诺。记下 1 件工作 P0 或生活事项，Jarvis 会按你的精力节奏克制推进。</div>`;
+  } else {
+    list.innerHTML = openItems
+      .map(
+        (c) => `
+        <div class="card">
+          <div class="card-header">
+            <span><span class="badge ${c.domain === "work" ? "defer_to_digest" : "notify"}">${c.domain === "work" ? "工作" : "生活"} ${c.priority}</span> <strong>${escapeHtml(c.title)}</strong></span>
+            <button class="del-btn" data-done="${c.id}">完成</button>
+          </div>
+          <div class="muted">起手步：${escapeHtml(c.nextMicroStep)}</div>
+        </div>
+      `
+      )
+      .join("");
+    list.querySelectorAll("[data-done]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await api(`/api/commitments/${btn.dataset.done}/status`, {
+          method: "POST",
+          body: JSON.stringify({ status: "done" }),
+        });
+        await refreshState();
+      });
+    });
+  }
 }
 
 function renderChat() {
@@ -310,6 +380,46 @@ $("#simProactiveBtn").addEventListener("click", async () => {
     body: JSON.stringify(sample),
   });
   await refreshState();
+});
+
+$("#saveTelemetryBtn").addEventListener("click", async () => {
+  const payload = {
+    workoutDone: $("#workoutInput").checked,
+  };
+  const s = parseFloat($("#sleepInput").value);
+  const w = parseFloat($("#workInput").value);
+  const m = parseInt($("#meetingInput").value, 10);
+  if (!Number.isNaN(s)) payload.sleepHours = s;
+  if (!Number.isNaN(w)) payload.workHours = w;
+  if (!Number.isNaN(m)) payload.meetingCount = m;
+  await api("/api/telemetry", { method: "POST", body: JSON.stringify(payload) });
+  await refreshState();
+});
+
+$("#commitForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const title = $("#commitTitle").value.trim();
+  if (!title) return;
+  $("#commitTitle").value = "";
+  await api("/api/commitments", {
+    method: "POST",
+    body: JSON.stringify({
+      domain: $("#commitDomain").value,
+      priority: $("#commitPriority").value,
+      title,
+    }),
+  });
+  await refreshState();
+});
+
+$("#nudgeBtn").addEventListener("click", async () => {
+  const res = await api("/api/balance/nudge", { method: "POST", body: "{}" });
+  await refreshState();
+  if (res.nudged) {
+    alert(`门控放行：${res.trace.title}`);
+  } else {
+    alert(`已克制静默：${res.suppressedReason || res.trace?.reason || "当前不打扰"}`);
+  }
 });
 
 if ("serviceWorker" in navigator) {

@@ -43,7 +43,49 @@
         </form>
       </section>
 
-      <!-- Tab 2: Persona Diary & Decayed Profile -->
+      <!-- Tab 2: Life × Work Balance & Gentle Momentum -->
+      <section id="view-balance" class="view">
+        <div class="section-head">
+          <h2>生活 × 工作平衡</h2>
+          <button id="nudgeBtn" class="action-btn">克制推进检查</button>
+        </div>
+        <div id="balanceHero" class="card-stack"></div>
+
+        <div class="section-head" style="margin-top: 16px;">
+          <h2>快速同步今日体征</h2>
+        </div>
+        <div class="card telemetry-grid">
+          <label>睡眠(h)<input id="sleepInput" type="number" step="0.5" min="0" max="16" placeholder="7.5" /></label>
+          <label>工作(h)<input id="workInput" type="number" step="0.5" min="0" max="20" placeholder="8.0" /></label>
+          <label>会议(场)<input id="meetingInput" type="number" min="0" max="20" placeholder="2" /></label>
+          <label class="chk-row"><input id="workoutInput" type="checkbox" /> 今日已训练</label>
+          <button id="saveTelemetryBtn" class="ghost-btn" style="grid-column: 1 / -1;">更新平衡态</button>
+        </div>
+
+        <div class="section-head" style="margin-top: 16px;">
+          <h2>双域承诺账本（公私分域）</h2>
+        </div>
+        <form id="commitForm" class="card commit-form">
+          <div class="btn-row">
+            <select id="commitDomain" class="mode-pill">
+              <option value="work">工作域</option>
+              <option value="life">生活域</option>
+            </select>
+            <select id="commitPriority" class="mode-pill">
+              <option value="P0">P0 核心</option>
+              <option value="P1" selected>P1 常规</option>
+              <option value="P2">P2 轻量</option>
+            </select>
+          </div>
+          <div class="btn-row" style="margin-top: 8px;">
+            <input id="commitTitle" type="text" placeholder="写下一件真正要推进的事..." style="flex:1;" />
+            <button type="submit" class="send-btn">记入</button>
+          </div>
+        </form>
+        <div id="commitList" class="card-stack" style="margin-top: 10px;"></div>
+      </section>
+
+      <!-- Tab 3: Persona Diary & Decayed Profile -->
       <section id="view-diary" class="view">
         <div class="section-head">
           <h2>Persona 日记</h2>
@@ -78,8 +120,9 @@
 
     <nav class="tabbar">
       <button class="tab active" data-tab="chat">对话</button>
-      <button class="tab" data-tab="diary">日记 & 画像</button>
-      <button class="tab" data-tab="bench">Trace & 评测</button>
+      <button class="tab" data-tab="balance">平衡推进</button>
+      <button class="tab" data-tab="diary">日记画像</button>
+      <button class="tab" data-tab="bench">Trace评测</button>
     </nav>
   </div>
   <script src="/app.js" type="module"></script>

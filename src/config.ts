@@ -6,7 +6,12 @@ export interface JarvisConfig {
   host: string;
   dataDir: string;
   apiToken: string;
-  llmProvider: "openai" | "anthropic" | "offline";
+  llmProvider: "gemini" | "openai" | "anthropic" | "offline";
+  geminiApiKey: string;
+  geminiApiBase: string;
+  geminiModel: string;
+  geminiStoreInteractions: boolean;
+  geminiUseDecisionApi: boolean;
   openaiApiKey: string;
   openaiBaseUrl: string;
   openaiModel: string;
@@ -56,9 +61,14 @@ function loadDotEnv(cwd: string): void {
 
 export function loadConfig(cwd = process.cwd()): JarvisConfig {
   loadDotEnv(cwd);
-  const rawProvider = (process.env.JARVIS_LLM_PROVIDER || "offline").toLowerCase();
+  const rawProvider = (process.env.JARVIS_LLM_PROVIDER || "").toLowerCase();
+  const geminiApiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "";
   const llmProvider: JarvisConfig["llmProvider"] =
-    rawProvider === "openai" || rawProvider === "anthropic" ? rawProvider : "offline";
+    rawProvider === "gemini" || rawProvider === "openai" || rawProvider === "anthropic" || rawProvider === "offline"
+      ? rawProvider
+      : geminiApiKey
+        ? "gemini"
+        : "offline";
 
   return {
     port: Number(process.env.PORT || 8787),
@@ -66,6 +76,13 @@ export function loadConfig(cwd = process.cwd()): JarvisConfig {
     dataDir: path.resolve(cwd, process.env.JARVIS_DATA_DIR || "./data"),
     apiToken: process.env.JARVIS_API_TOKEN || "",
     llmProvider,
+    geminiApiKey,
+    geminiApiBase: (
+      process.env.GEMINI_API_BASE || "https://generativelanguage.googleapis.com"
+    ).replace(/\/+$/, ""),
+    geminiModel: process.env.GEMINI_MODEL || "gemini-4-hydrogen",
+    geminiStoreInteractions: process.env.GEMINI_STORE_INTERACTIONS === "true",
+    geminiUseDecisionApi: process.env.GEMINI_USE_DECISION_API === "true",
     openaiApiKey: process.env.OPENAI_API_KEY || "",
     openaiBaseUrl: (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, ""),
     openaiModel: process.env.OPENAI_MODEL || "gpt-4o-mini",

@@ -109,8 +109,62 @@ export interface ChatMessage {
   createdAt: string;
 }
 
+export type LifeWorkDomain = "work" | "life";
+
+export type CommitmentPriority = "P0" | "P1" | "P2";
+
+export type CommitmentStatus = "open" | "in_progress" | "done" | "deferred";
+
+export interface CommitmentItem {
+  id: string;
+  domain: LifeWorkDomain;
+  title: string;
+  doneWhen: string;
+  priority: CommitmentPriority;
+  status: CommitmentStatus;
+  dueDate: string | null;
+  nextMicroStep: string;
+  nudgeCountToday: number;
+  lastNudgedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DailyTelemetry {
+  date: string; // YYYY-MM-DD
+  sleepHours: number | null;
+  workoutDone: boolean;
+  presenceMinutes: number;
+  energyScore: number | null; // 1-5
+  workHours: number;
+  meetingCount: number;
+  deepWorkMinutes: number;
+  updatedAt: string;
+}
+
+export type BalanceMode = "balanced" | "burnout_brake" | "work_momentum" | "life_rebalance";
+
+export interface BalanceSnapshot {
+  date: string;
+  mode: BalanceMode;
+  burnoutBrakeActive: boolean;
+  workLoadScore: number; // 0-100
+  lifeVitalityScore: number; // 0-100
+  headline: string;
+  guidance: string;
+  topFocusCommitment: CommitmentItem | null;
+  telemetry: DailyTelemetry;
+  openCounts: { workP0: number; workTotal: number; lifeTotal: number };
+}
+
 export interface WorkerExecutionResult {
-  worker: "MemoryCurator" | "TaskPlanner" | "FocusGuard" | "BriefingSynth" | "DirectPersona";
+  worker:
+    | "MemoryCurator"
+    | "TaskPlanner"
+    | "FocusGuard"
+    | "BriefingSynth"
+    | "BalanceCoach"
+    | "DirectPersona";
   summary: string;
   extractedFacts?: Array<{
     factKey: string;

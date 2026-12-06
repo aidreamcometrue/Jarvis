@@ -1,6 +1,6 @@
 # Jarvis · Mobile-First Low-Disturbance Personal Agent
 
-> **Single Front-Door Persona · AdTech-Inspired Anti-Disturbance Engine · Auditable Daily Persona Diary · Silence Benchmark · iPhone PWA + Swift Bridge**
+> **Single Front-Door Persona · Gemini 4 Interactions/Decisions API · Dual-Domain Life×Work Balance · AdTech-Inspired Anti-Disturbance · Daily Persona Diary · iPhone PWA + Telegram/Feishu Bot**
 
 Jarvis 是一个面向手机端日常使用的个人智能体框架。它不追求堆砌花哨的多角色群聊或无休止的推送提醒，而是聚焦 2026–2027 年 Personal Agent 最难的三个生产问题：**减少用户打扰（Anti-Disturbance）**、**可审计的记忆衰减与日记反思（Persona Diary）**，以及**单一前台人格隐藏后台多 Worker 复杂度（Single Front-Door Persona）**。
 
@@ -67,6 +67,8 @@ iPhone 专注模式自动上报配置详见：[ios/JarvisBridge/SHORTCUTS_SETUP.
 
 ## 四、目录结构与每日开发日志
 
+- `src/balance/lifeWorkEngine.ts` — 双域（工作×生活）隐私防火墙、过劳保护熔断、24h 反催命冷却与单点聚焦推进引擎
+- `src/llm/provider.ts` — 官方 Gemini 4 Interactions API v1 (`gemini-4-hydrogen` / `gemini-4-neon`) + Decisions API v1beta (`gemini-decision-1`) + OpenAI/Anthropic/离线多模型适配层
 - `src/channels/` — 统一移动端聊天渠道网关（Telegram 长轮询 + 独立飞书 Bot + 通用快捷指令）
 - `src/proactive/antiDisturbance.ts` — 防打扰效用评分门控与硬保护规则
 - `src/memory/diaryMemory.ts` — 双时间轴指数衰减画像与 Persona 日记引擎

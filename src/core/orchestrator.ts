@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { LifeWorkBalanceEngine } from "../balance/lifeWorkEngine.ts";
 import type { JarvisConfig } from "../config.ts";
 import { LLMProvider } from "../llm/provider.ts";
 import { DiaryMemoryEngine } from "../memory/diaryMemory.ts";
@@ -29,6 +30,7 @@ Principles:
 export class JarvisOrchestrator {
   private readonly store: JarvisStore;
   private readonly memory: DiaryMemoryEngine;
+  private readonly balance: LifeWorkBalanceEngine;
   private readonly antiDisturbance: AntiDisturbanceEngine;
   private readonly llm: LLMProvider;
   private readonly activeLeases = new Set<string>();
@@ -36,6 +38,7 @@ export class JarvisOrchestrator {
   constructor(config: JarvisConfig, store: JarvisStore) {
     this.store = store;
     this.memory = new DiaryMemoryEngine(store);
+    this.balance = new LifeWorkBalanceEngine(store);
     this.antiDisturbance = new AntiDisturbanceEngine(config);
     this.llm = new LLMProvider(config);
   }
@@ -44,8 +47,16 @@ export class JarvisOrchestrator {
     return this.memory;
   }
 
+  public getBalanceEngine(): LifeWorkBalanceEngine {
+    return this.balance;
+  }
+
   public getAntiDisturbanceEngine(): AntiDisturbanceEngine {
     return this.antiDisturbance;
+  }
+
+  public getLLMProvider(): LLMProvider {
+    return this.llm;
   }
 
   public async handleUserMessage(text: string): Promise<{
@@ -166,7 +177,13 @@ export class JarvisOrchestrator {
       };
     }
 
-    // 2. BriefingSynth Worker: diary or digest request
+    // 2. BalanceCoach Worker: detect life/work telemetry, commitment capture, or balance check
+    const balanceResult = this.tryHandleBalanceIntent(text);
+    if (balanceResult) {
+      return balanceResult;
+    }
+
+    // 3. BriefingSynth Worker: diary or digest request
     if (/(日记|diary|复盘|简报|digest|今天拦了|今天帮)/i.test(text)) {
       const entry = this.memory.writeDailyDiary();
       return {
@@ -208,6 +225,62 @@ export class JarvisOrchestrator {
       worker: "DirectPersona",
       summary: "",
     };
+  }
+
+  private tryHandleBalanceIntent(text: string): WorkerExecutionResult | null {
+    // Capture sleep hours (e.g. "昨晚睡了5.5小时" / "睡了7小时")
+    const sleepMatch = text.match(/睡[了觉]?\s*(\d+(?:\.\d+)?)\s*(小时|h|H)/);
+    const workMatch = text.match(/(?:工作|加班|忙)[了]?\s*(\d+(?:\.\d+)?)\s*(小时|h|H)/);
+    const meetingMatch = text.match(/开了\s*(\d+)\s*(?:个|场)?会/);
+    const workoutDone = /(健身完成|练完了|训练完成|打卡成功|跑完了)/.test(text);
+
+    if (sleepMatch || workMatch || meetingMatch || workoutDone) {
+      const patch: Record<string, unknown> = {};
+      if (sleepMatch) patch.sleepHours = Number(sleepMatch[1]);
+      if (workMatch) patch.workHours = Number(workMatch[1]);
+      if (meetingMatch) patch.meetingCount = Number(meetingMatch[1]);
+      if (workoutDone) {
+        patch.workoutDone = true;
+        patch.presenceMinutes = 55;
+      }
+      this.balance.updateTelemetry(patch);
+      const snap = this.balance.computeBalanceSnapshot();
+      return {
+        worker: "BalanceCoach",
+        summary: `已更新今日生活×工作体征。\n\n**当前态**：${snap.headline}\n**建议**：${snap.guidance}`,
+      };
+    }
+
+    // Capture quick commitment (e.g. "加一个工作P0：完成方案评审" / "生活待办：周六体检")
+    const addMatch = text.match(
+      /^(?:新增|加一个|添加)?\s*(工作|生活)\s*(P0|P1|P2)?\s*(?:待办|任务|承诺)?[：:\s]+(.+)$/i
+    );
+    if (addMatch) {
+      const domain = addMatch[1] === "工作" ? "work" : "life";
+      const priority = (addMatch[2]?.toUpperCase() as "P0" | "P1" | "P2") || "P1";
+      const title = addMatch[3].trim();
+      const item = this.balance.addCommitment({ domain, priority, title });
+      return {
+        worker: "BalanceCoach",
+        summary: `已收入${domain === "work" ? "工作" : "生活"}账本（${item.priority} · ${item.id}）：「${item.title}」。\n最小起手步：${item.nextMicroStep}\n（严格分域隔离，且 24h 内最多轻推 1 次，不催命。）`,
+      };
+    }
+
+    // Check balance / next focus
+    if (/(平衡|今天最该做|推进什么|现在干嘛|工作负荷|过劳)/i.test(text)) {
+      const snap = this.balance.computeBalanceSnapshot();
+      return {
+        worker: "BalanceCoach",
+        summary: [
+          `📊 今日生活×工作平衡（${snap.mode}）`,
+          `- 工作负荷分：${snap.workLoadScore}/100 | 生活活力分：${snap.lifeVitalityScore}/100`,
+          `- 判断：${snap.headline}`,
+          `- 行动建议：${snap.guidance}`,
+        ].join("\n"),
+      };
+    }
+
+    return null;
   }
 
   private detectModeSwitch(

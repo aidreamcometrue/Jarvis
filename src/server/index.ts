@@ -115,8 +115,16 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, {
           ok: true,
           service: "jarvis-personal-agent",
-          version: "0.2.0",
+          version: "0.3.0",
           llmProvider: config.llmProvider,
+          llmModel:
+            config.llmProvider === "gemini"
+              ? config.geminiModel
+              : config.llmProvider === "openai"
+                ? config.openaiModel
+                : config.llmProvider === "anthropic"
+                  ? config.anthropicModel
+                  : "deterministic-v1",
           channels: channels.getStatuses(),
           time: new Date().toISOString(),
         });
@@ -139,6 +147,19 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
           traces: activeStore.listProactiveTraces(25),
           penalties: activeStore.getAllCategoryPenalties(),
           channels: channels.getStatuses(),
+          balance: orchestrator.getBalanceEngine().computeBalanceSnapshot(),
+          commitments: activeStore.listCommitments(),
+          llm: {
+            provider: config.llmProvider,
+            model:
+              config.llmProvider === "gemini"
+                ? config.geminiModel
+                : config.llmProvider === "openai"
+                  ? config.openaiModel
+                  : config.llmProvider === "anthropic"
+                    ? config.anthropicModel
+                    : "deterministic-v1",
+          },
           budget: {
             dailyLimit: config.dailyInterruptionBudget,
             quietHours: `${config.quietStartHour}:00 - ${config.quietEndHour}:00`,
@@ -259,6 +280,87 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, { ok: true, diary: entry });
       }
 
+      if (method === "GET" && pathname === "/api/balance") {
+        const scope = url.searchParams.get("scope") === "work_outbound" ? "work_outbound" : "personal_private";
+        if (scope === "work_outbound") {
+          return sendJson(res, 200, {
+            ok: true,
+            scope,
+            commitments: orchestrator.getBalanceEngine().getCommitmentsForScope("work_outbound"),
+          });
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          scope,
+          balance: orchestrator.getBalanceEngine().computeBalanceSnapshot(),
+          commitments: activeStore.listCommitments(),
+        });
+      }
+
+      if (method === "POST" && pathname === "/api/commitments") {
+        const body = await readBody(req);
+        const title = String(body.title || "").trim();
+        if (!title) {
+          return sendJson(res, 400, { ok: false, error: "title is required" });
+        }
+        const item = orchestrator.getBalanceEngine().addCommitment({
+          domain: body.domain === "life" ? "life" : "work",
+          priority:
+            body.priority === "P0" || body.priority === "P2" ? body.priority : "P1",
+          title,
+          doneWhen: typeof body.doneWhen === "string" ? body.doneWhen : undefined,
+          dueDate: typeof body.dueDate === "string" ? body.dueDate : null,
+          nextMicroStep: typeof body.nextMicroStep === "string" ? body.nextMicroStep : undefined,
+        });
+        return sendJson(res, 200, { ok: true, commitment: item });
+      }
+
+      if (method === "POST" && pathname.startsWith("/api/commitments/") && pathname.endsWith("/status")) {
+        const id = pathname.slice("/api/commitments/".length, -"/status".length);
+        const body = await readBody(req);
+        const status = body.status as "open" | "in_progress" | "done" | "deferred";
+        const updated = activeStore.updateCommitmentStatus(id, status || "done");
+        return sendJson(res, updated ? 200 : 404, { ok: Boolean(updated), commitment: updated });
+      }
+
+      if (method === "POST" && pathname === "/api/telemetry") {
+        const body = await readBody(req);
+        const patch: Record<string, unknown> = {};
+        if (typeof body.sleepHours === "number") patch.sleepHours = body.sleepHours;
+        if (typeof body.workoutDone === "boolean") patch.workoutDone = body.workoutDone;
+        if (typeof body.presenceMinutes === "number") patch.presenceMinutes = body.presenceMinutes;
+        if (typeof body.energyScore === "number") patch.energyScore = body.energyScore;
+        if (typeof body.workHours === "number") patch.workHours = body.workHours;
+        if (typeof body.meetingCount === "number") patch.meetingCount = body.meetingCount;
+        if (typeof body.deepWorkMinutes === "number") patch.deepWorkMinutes = body.deepWorkMinutes;
+        const telemetry = orchestrator.getBalanceEngine().updateTelemetry(patch);
+        const balance = orchestrator.getBalanceEngine().computeBalanceSnapshot();
+        return sendJson(res, 200, { ok: true, telemetry, balance });
+      }
+
+      if (method === "POST" && pathname === "/api/balance/nudge") {
+        const ctx = activeStore.getDeviceContext();
+        const built = orchestrator.getBalanceEngine().buildGentleNudgeCandidate(ctx);
+        if (!built.candidate) {
+          return sendJson(res, 200, {
+            ok: true,
+            nudged: false,
+            suppressedReason: built.suppressedReason,
+          });
+        }
+        const trace = orchestrator.evaluateProactiveEvent(built.candidate);
+        if (trace.decision === "notify" && built.candidate.id.startsWith("nudge_")) {
+          activeStore.markCommitmentNudged(built.candidate.id.slice("nudge_".length));
+        }
+        const dispatch = await channels.dispatchIfAllowed(trace);
+        return sendJson(res, 200, {
+          ok: true,
+          nudged: trace.decision === "notify",
+          trace,
+          dispatch,
+        });
+      }
+
       if (method === "GET" && pathname === "/api/benchmark") {
         const report = runSilenceBenchmark();
         return sendJson(res, 200, { ok: true, report });
@@ -290,7 +392,7 @@ if (isMain) {
   server.listen(config.port, config.host, async () => {
     await channels.startAll();
     const lans = getLanAddresses();
-    console.log(`\nJarvis Personal Agent v0.2 running (${config.llmProvider} mode)`);
+    console.log(`\nJarvis Personal Agent v0.3 running (${config.llmProvider}${config.llmProvider === "gemini" ? `:${config.geminiModel}` : ""} mode)`);
     console.log(`  Local  : http://localhost:${config.port}`);
     for (const ip of lans) {
       console.log(`  iPhone : http://${ip}:${config.port}  (Safari -> Share -> Add to Home Screen)`);

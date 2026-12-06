@@ -16,6 +16,40 @@ export interface LLMGenerateResponse {
   latencyMs: number;
 }
 
+export interface CalibratedHelpfulnessResult {
+  probabilityHelpful: number;
+  confidence: number;
+  source: "gemini-decision-1" | "heuristic";
+}
+
+/**
+ * Extract plain text from Gemini Interactions API v1 `steps` payload.
+ * Follows official ModelOutputStep schema (`type: "model_output"`, `content: [{ type: "text", text }]`).
+ */
+export function extractGeminiInteractionText(payload: Record<string, unknown>): string {
+  const steps = payload.steps;
+  if (!Array.isArray(steps)) return "";
+  const chunks: string[] = [];
+  for (const rawStep of steps) {
+    if (!rawStep || typeof rawStep !== "object") continue;
+    const step = rawStep as { type?: string; content?: unknown };
+    if (step.type !== "model_output") continue;
+    if (typeof step.content === "string") {
+      chunks.push(step.content);
+    } else if (Array.isArray(step.content)) {
+      for (const part of step.content) {
+        if (part && typeof part === "object") {
+          const p = part as { type?: string; text?: string };
+          if (p.type === "text" && typeof p.text === "string") {
+            chunks.push(p.text);
+          }
+        }
+      }
+    }
+  }
+  return chunks.join("\n").trim();
+}
+
 export class LLMProvider {
   private readonly config: JarvisConfig;
 
@@ -25,6 +59,26 @@ export class LLMProvider {
 
   public async generate(req: LLMGenerateRequest): Promise<LLMGenerateResponse> {
     const start = performance.now();
+
+    if (this.config.llmProvider === "gemini" && this.config.geminiApiKey) {
+      try {
+        const text = await this.callGeminiInteractions(req);
+        return {
+          content: text,
+          provider: "gemini",
+          model: this.config.geminiModel,
+          latencyMs: Number((performance.now() - start).toFixed(2)),
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return {
+          content: `[Gemini fallback -> offline: ${msg}]\n\n${this.offlineRespond(req)}`,
+          provider: "offline-fallback",
+          model: "deterministic-v1",
+          latencyMs: Number((performance.now() - start).toFixed(2)),
+        };
+      }
+    }
 
     if (this.config.llmProvider === "openai" && this.config.openaiApiKey) {
       try {
@@ -72,6 +126,101 @@ export class LLMProvider {
       model: "deterministic-v1",
       latencyMs: Number((performance.now() - start).toFixed(2)),
     };
+  }
+
+  /**
+   * Optional calibrated interruption probability via Gemini Decisions API (`v1beta/decisions`, `gemini-decision-1`).
+   * Produces 0 output tokens and calibrated probability P(helpful | context).
+   */
+  public async calibrateHelpfulness(
+    scenarioText: string,
+    fallbackProbability: number
+  ): Promise<CalibratedHelpfulnessResult> {
+    if (!this.config.geminiApiKey || !this.config.geminiUseDecisionApi) {
+      return {
+        probabilityHelpful: fallbackProbability,
+        confidence: fallbackProbability,
+        source: "heuristic",
+      };
+    }
+
+    try {
+      const res = await fetch(`${this.config.geminiApiBase}/v1beta/decisions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": this.config.geminiApiKey,
+        },
+        body: JSON.stringify({
+          model: "gemini-decision-1",
+          input: scenarioText,
+          questions: {
+            should_interrupt_now: {
+              type: "noul",
+              instructions:
+                "Would interrupting the user right now with this notification create clear net positive value without causing annoyance or breaking focus?",
+            },
+          },
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as {
+        answers?: { should_interrupt_now?: { noul?: number; confidence?: number } };
+      };
+      const ans = data.answers?.should_interrupt_now;
+      if (typeof ans?.noul === "number") {
+        return {
+          probabilityHelpful: Number(ans.noul.toFixed(4)),
+          confidence: Number((ans.confidence ?? Math.max(ans.noul, 1 - ans.noul)).toFixed(4)),
+          source: "gemini-decision-1",
+        };
+      }
+    } catch {
+      // Fail-safe fallback to deterministic heuristic
+    }
+
+    return {
+      probabilityHelpful: fallbackProbability,
+      confidence: fallbackProbability,
+      source: "heuristic",
+    };
+  }
+
+  /**
+   * Official Gemini Interactions API v1 (`POST /v1/interactions`).
+   * Defaults to `gemini-4-hydrogen` (or user-configured `gemini-4-neon`, `gemini-3.5-flash-lite`, etc.).
+   */
+  private async callGeminiInteractions(req: LLMGenerateRequest): Promise<string> {
+    const historyTranscript = req.history
+      .slice(-8)
+      .map((m) => `${m.role === "user" ? "User" : "Jarvis"}: ${m.content}`)
+      .join("\n");
+
+    const promptInput = historyTranscript
+      ? `Recent conversation:\n${historyTranscript}\n\nLatest user message:\n${req.userMessage}`
+      : req.userMessage;
+
+    const res = await fetch(`${this.config.geminiApiBase}/v1/interactions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": this.config.geminiApiKey,
+      },
+      body: JSON.stringify({
+        model: this.config.geminiModel,
+        system_instruction: this.composeSystem(req),
+        input: promptInput,
+        store: this.config.geminiStoreInteractions,
+      }),
+    });
+
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+    }
+    const data = (await res.json()) as Record<string, unknown>;
+    return extractGeminiInteractionText(data) || "(empty response)";
   }
 
   private async callOpenAICompatible(req: LLMGenerateRequest): Promise<string> {
@@ -170,6 +319,6 @@ export class LLMProvider {
     const memoryHint = topFact
       ? `（已结合你的画像记忆：${topFact.factKey} = ${topFact.factValue}）`
       : "";
-    return `收到。我已记录你的输入「${req.userMessage.slice(0, 48)}」${memoryHint}。\n\n当前运行在本地离线模式（零外部 API 费用）；在 .env 填入 OPENAI_API_KEY 或 ANTHROPIC_API_KEY 即可无缝切换云端大模型，所有防打扰门控、日记压缩与 Trace 评测均已实时生效。`;
+    return `收到。我已记录你的输入「${req.userMessage.slice(0, 48)}」${memoryHint}。\n\n当前运行在本地离线模式；在 .env 填入 GEMINI_API_KEY 即可立刻切换至官方 Gemini 4（${this.config.geminiModel}），生活×工作平衡感知、防打扰门控与日记压缩均已实时生效。`;
   }
 }

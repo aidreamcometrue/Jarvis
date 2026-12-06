@@ -3,6 +3,9 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type {
   ChatMessage,
+  CommitmentItem,
+  CommitmentStatus,
+  DailyTelemetry,
   DeviceContextSnapshot,
   DiaryEntry,
   FeedbackSignal,
@@ -101,6 +104,35 @@ export class JarvisStore {
         payload_json TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'pending',
         created_at TEXT NOT NULL
+      );
+
+      -- Dual-domain commitments ledger (work vs life strictly domain-tagged)
+      CREATE TABLE IF NOT EXISTS commitments (
+        id TEXT PRIMARY KEY,
+        domain TEXT NOT NULL,
+        title TEXT NOT NULL,
+        done_when TEXT NOT NULL,
+        priority TEXT NOT NULL,
+        status TEXT NOT NULL,
+        due_date TEXT,
+        next_micro_step TEXT NOT NULL,
+        nudge_count_today INTEGER NOT NULL DEFAULT 0,
+        last_nudged_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      -- Daily life × work telemetry (sleep, workout, presence vs work hours & meetings)
+      CREATE TABLE IF NOT EXISTS daily_telemetry (
+        date TEXT PRIMARY KEY,
+        sleep_hours REAL,
+        workout_done INTEGER NOT NULL DEFAULT 0,
+        presence_minutes INTEGER NOT NULL DEFAULT 0,
+        energy_score INTEGER,
+        work_hours REAL NOT NULL DEFAULT 0,
+        meeting_count INTEGER NOT NULL DEFAULT 0,
+        deep_work_minutes INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
       );
     `);
   }
@@ -488,5 +520,131 @@ export class JarvisStore {
          VALUES (?, ?, ?, 'processed', ?)`
       )
       .run(id, channel, JSON.stringify(payload), new Date().toISOString());
+  }
+
+  public saveCommitment(item: CommitmentItem): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO commitments
+         (id, domain, title, done_when, priority, status, due_date, next_micro_step,
+          nudge_count_today, last_nudged_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        item.id,
+        item.domain,
+        item.title,
+        item.doneWhen,
+        item.priority,
+        item.status,
+        item.dueDate,
+        item.nextMicroStep,
+        item.nudgeCountToday,
+        item.lastNudgedAt,
+        item.createdAt,
+        item.updatedAt
+      );
+  }
+
+  public listCommitments(domain?: "work" | "life"): CommitmentItem[] {
+    const rows = (
+      domain
+        ? this.db
+            .prepare(`SELECT * FROM commitments WHERE domain = ? ORDER BY updated_at DESC`)
+            .all(domain)
+        : this.db.prepare(`SELECT * FROM commitments ORDER BY updated_at DESC`).all()
+    ) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      domain: r.domain as CommitmentItem["domain"],
+      title: String(r.title),
+      doneWhen: String(r.done_when),
+      priority: r.priority as CommitmentItem["priority"],
+      status: r.status as CommitmentStatus,
+      dueDate: r.due_date ? String(r.due_date) : null,
+      nextMicroStep: String(r.next_micro_step),
+      nudgeCountToday: Number(r.nudge_count_today),
+      lastNudgedAt: r.last_nudged_at ? String(r.last_nudged_at) : null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    }));
+  }
+
+  public updateCommitmentStatus(idOrPrefix: string, status: CommitmentStatus): CommitmentItem | null {
+    const target = this.listCommitments().find(
+      (c) => c.id === idOrPrefix || c.id.startsWith(idOrPrefix)
+    );
+    if (!target) return null;
+    const next: CommitmentItem = {
+      ...target,
+      status,
+      updatedAt: new Date().toISOString(),
+    };
+    this.saveCommitment(next);
+    return next;
+  }
+
+  public markCommitmentNudged(id: string, nowIso = new Date().toISOString()): void {
+    this.db
+      .prepare(
+        `UPDATE commitments
+         SET nudge_count_today = nudge_count_today + 1, last_nudged_at = ?, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(nowIso, nowIso, id);
+  }
+
+  public getDailyTelemetry(dateStr = new Date().toISOString().slice(0, 10)): DailyTelemetry {
+    const row = this.db
+      .prepare(`SELECT * FROM daily_telemetry WHERE date = ?`)
+      .get(dateStr) as Record<string, unknown> | undefined;
+
+    if (!row) {
+      return {
+        date: dateStr,
+        sleepHours: null,
+        workoutDone: false,
+        presenceMinutes: 0,
+        energyScore: null,
+        workHours: 0,
+        meetingCount: 0,
+        deepWorkMinutes: 0,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+
+    return {
+      date: String(row.date),
+      sleepHours: row.sleep_hours === null ? null : Number(row.sleep_hours),
+      workoutDone: Boolean(row.workout_done),
+      presenceMinutes: Number(row.presence_minutes),
+      energyScore: row.energy_score === null ? null : Number(row.energy_score),
+      workHours: Number(row.work_hours),
+      meetingCount: Number(row.meeting_count),
+      deepWorkMinutes: Number(row.deep_work_minutes),
+      updatedAt: String(row.updated_at),
+    };
+  }
+
+  public saveDailyTelemetry(t: DailyTelemetry): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO daily_telemetry
+         (date, sleep_hours, workout_done, presence_minutes, energy_score,
+          work_hours, meeting_count, deep_work_minutes, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        t.date,
+        t.sleepHours,
+        t.workoutDone ? 1 : 0,
+        t.presenceMinutes,
+        t.energyScore,
+        t.workHours,
+        t.meetingCount,
+        t.deepWorkMinutes,
+        t.updatedAt
+      );
   }
 }

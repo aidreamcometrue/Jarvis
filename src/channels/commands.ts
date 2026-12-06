@@ -44,6 +44,11 @@ export async function handleChannelInput(
         "直接发任何文字即可对话；也支持以下手机端快捷指令：",
         "",
         "/mode <idle|focus|workout|driving|dating|sleep> — 切换设备防打扰模式",
+        "/balance — 查看今日生活×工作平衡与过劳保护态",
+        "/focus — 只看当下最该推进的 1 件高杠杆事（不堆清单）",
+        "/add <work|life> [P0|P1|P2] <标题> — 快速记录工作或生活承诺",
+        "/done <id前缀> — 标记承诺完成",
+        "/checkin sleep=7.5 work=8 meetings=2 workout=yes — 同步今日体征",
         "/status — 查看当前状态、今日打扰预算与类别惩罚权重",
         "/diary — 立即生成并阅读今日 Persona 日记",
         "/profile — 查看动态衰减用户画像",
@@ -71,6 +76,70 @@ export async function handleChannelInput(
       updatedAt: new Date().toISOString(),
     });
     return { replyText: `已切换设备保护模式为：${mapped.label}` };
+  }
+
+  if (trimmed === "/balance" || trimmed === "/focus") {
+    const snap = orchestrator.getBalanceEngine().computeBalanceSnapshot();
+    const lines = [
+      `⚖️ 生活×工作平衡 (${snap.mode})`,
+      `- 工作负荷：${snap.workLoadScore}/100 | 生活活力：${snap.lifeVitalityScore}/100`,
+      `- 过劳保护：${snap.burnoutBrakeActive ? "已激活（冻结非 P0 工作）" : "未触发"}`,
+      `- 待办概况：工作 ${snap.openCounts.workTotal}（P0: ${snap.openCounts.workP0}） / 生活 ${snap.openCounts.lifeTotal}`,
+      "",
+      `判断：${snap.headline}`,
+      `建议：${snap.guidance}`,
+    ];
+    if (snap.topFocusCommitment) {
+      lines.push(
+        `\n唯一推荐聚焦：[${snap.topFocusCommitment.domain} ${snap.topFocusCommitment.priority}] ${snap.topFocusCommitment.title} (${snap.topFocusCommitment.id})`
+      );
+    }
+    return { replyText: lines.join("\n") };
+  }
+
+  if (trimmed.startsWith("/add ")) {
+    const m = trimmed.match(/^\/add\s+(work|life)\s+(?:(P0|P1|P2)\s+)?(.+)$/i);
+    if (!m) {
+      return { replyText: "用法：/add <work|life> [P0|P1|P2] <事项标题>" };
+    }
+    const item = orchestrator.getBalanceEngine().addCommitment({
+      domain: m[1].toLowerCase() as "work" | "life",
+      priority: (m[2]?.toUpperCase() as "P0" | "P1" | "P2") || "P1",
+      title: m[3].trim(),
+    });
+    return {
+      replyText: `已加入${item.domain === "work" ? "工作" : "生活"}账本 (${item.priority} · ${item.id})：${item.title}\n最小起手步：${item.nextMicroStep}`,
+    };
+  }
+
+  if (trimmed.startsWith("/done ")) {
+    const prefix = trimmed.slice(6).trim();
+    const updated = store.updateCommitmentStatus(prefix, "done");
+    if (!updated) {
+      return { replyText: `未找到以 ${prefix} 开头的承诺 ID。` };
+    }
+    return { replyText: `✓ 已标记完成：[${updated.domain} ${updated.priority}] ${updated.title}` };
+  }
+
+  if (trimmed.startsWith("/checkin")) {
+    const patch: Record<string, unknown> = {};
+    const sleep = trimmed.match(/sleep=(\d+(?:\.\d+)?)/i);
+    const work = trimmed.match(/work=(\d+(?:\.\d+)?)/i);
+    const meetings = trimmed.match(/meetings=(\d+)/i);
+    const workout = trimmed.match(/workout=(yes|true|1|no|false|0)/i);
+    if (sleep) patch.sleepHours = Number(sleep[1]);
+    if (work) patch.workHours = Number(work[1]);
+    if (meetings) patch.meetingCount = Number(meetings[1]);
+    if (workout) patch.workoutDone = /^(yes|true|1)$/i.test(workout[1]);
+
+    if (Object.keys(patch).length === 0) {
+      return { replyText: "用法：/checkin sleep=7.5 work=8 meetings=2 workout=yes" };
+    }
+    orchestrator.getBalanceEngine().updateTelemetry(patch);
+    const snap = orchestrator.getBalanceEngine().computeBalanceSnapshot();
+    return {
+      replyText: `体征已更新。\n状态：${snap.headline}\n建议：${snap.guidance}`,
+    };
   }
 
   if (trimmed === "/status") {
