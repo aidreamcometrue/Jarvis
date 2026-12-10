@@ -236,6 +236,32 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       assert.equal(digData.ok, true);
       assert.ok(digData.digest.suppressedNoiseCount >= 1);
 
+      // V0.6 SSE streaming chat endpoint + weekly review + finops summary
+      const sseRes = await fetch(`${base}/api/chat/stream`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "今天工作负荷如何，平衡吗？" }),
+      });
+      assert.equal(sseRes.status, 200);
+      assert.ok(sseRes.headers.get("content-type")?.includes("text/event-stream"));
+      const sseBody = await sseRes.text();
+      assert.ok(sseBody.includes("event: meta"));
+      assert.ok(sseBody.includes("event: delta"));
+      assert.ok(sseBody.includes("event: done"));
+
+      const weeklyRes = await fetch(`${base}/api/weekly`);
+      const weeklyData = (await weeklyRes.json()) as {
+        ok: boolean;
+        weekly: { viewCard: { fallback: string } };
+      };
+      assert.equal(weeklyData.ok, true);
+      assert.ok(weeklyData.weekly.viewCard.fallback.includes("7 日周度复盘"));
+
+      const finRes = await fetch(`${base}/api/finops`);
+      const finData = (await finRes.json()) as { ok: boolean; dailyTokenBudget: number };
+      assert.equal(finData.ok, true);
+      assert.ok(finData.dailyTokenBudget >= 1000);
+
       const chRes = await fetch(`${base}/api/channels`);
       const chData = (await chRes.json()) as { ok: boolean; channels: Array<{ name: string }> };
       assert.equal(chData.ok, true);
@@ -464,10 +490,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 8 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 10 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 8);
+    assert.equal(report.total, 10);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 8);
+    assert.equal(report.passed, 10);
   });
 });

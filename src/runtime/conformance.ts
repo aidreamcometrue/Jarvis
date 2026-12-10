@@ -2,8 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import { loadConfig } from "../config.ts";
 import { JarvisOrchestrator } from "../core/orchestrator.ts";
+import { FinOpsRouter } from "../llm/finopsRouter.ts";
 import { McpToolRegistry } from "../mcp/registry.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { JarvisStore } from "../storage/db.ts";
@@ -196,6 +198,84 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       name: "Evening Digest Deduplication & Silent Noise Filtering",
       pass: c08Pass,
       detail: `deferredDeduped=${digest.deferredCount}, suppressedNoise=${digest.suppressedNoiseCount}`,
+    });
+
+    // C09: FinOps 3-tier routing, 80% budget auto-downgrade, and 3-repeat loop circuit breaker
+    const geminiSimCfg = {
+      ...config,
+      llmProvider: "gemini" as const,
+      geminiApiKey: "sim-key",
+      dailyTokenBudget: 1000,
+    };
+    const router = new FinOpsRouter(geminiSimCfg, store);
+    const nowBase = Date.now();
+    const l1Dec = router.route("你好", "DirectPersona", false, nowBase);
+    const l2Dec = router.route(
+      "请帮我做一次完整的架构权衡与长期规划分析",
+      "DirectPersona",
+      false,
+      nowBase + 1000
+    );
+    // Simulate 85% daily token consumption -> L2 must auto-downgrade to L1
+    store.addFinOpsUsage({
+      id: "fin_sim_85",
+      tier: "L2",
+      provider: "gemini",
+      model: "gemini-4-hydrogen",
+      workerRoute: "DirectPersona",
+      inputTokensEst: 450,
+      outputTokensEst: 400,
+      estimatedUsd: 0.0017,
+      downgradedFrom: null,
+      circuitBroken: false,
+      createdAt: new Date(nowBase + 2000).toISOString(),
+    });
+    const downgradedDec = router.route(
+      "继续深度拆解架构方案与权衡细节",
+      "DirectPersona",
+      false,
+      nowBase + 3000
+    );
+    // Simulate 3 identical repeated prompts in 60s -> loop circuit breaker must trip to L0
+    router.route("stuck_prompt", "DirectPersona", false, nowBase + 5000);
+    router.route("stuck_prompt", "DirectPersona", false, nowBase + 6000);
+    const loopTripped = router.route("stuck_prompt", "DirectPersona", false, nowBase + 7000);
+    const c09Pass =
+      l1Dec.tier === "L1" &&
+      l2Dec.tier === "L2" &&
+      downgradedDec.tier === "L1" &&
+      downgradedDec.downgradedFrom === "L2" &&
+      loopTripped.tier === "L0" &&
+      loopTripped.circuitBroken;
+    checks.push({
+      id: "C09",
+      name: "FinOps L0/L1/L2 Routing, 80% Budget Downgrade & Loop Breaker",
+      pass: c09Pass,
+      detail: `l1=${l1Dec.tier}, l2=${l2Dec.tier}, 85%=${downgradedDec.tier}(from ${downgradedDec.downgradedFrom}), loop=${loopTripped.circuitBroken}`,
+    });
+
+    // C10: Mobile SSE Streaming Turn + 7-Day Weekly Review aggregation
+    let streamedChunks = 0;
+    let sawMeta = false;
+    let sawDone = false;
+    for await (const evt of orch.handleUserMessageStream("帮我看看今天平衡吗")) {
+      if (evt.type === "meta") sawMeta = true;
+      if (evt.type === "delta" && evt.text.length > 0) streamedChunks += 1;
+      if (evt.type === "done") sawDone = true;
+    }
+    const weekly = buildWeeklyReview(store);
+    const c10Pass =
+      sawMeta &&
+      streamedChunks >= 1 &&
+      sawDone &&
+      weekly.totalDeferred >= 1 &&
+      weekly.totalTokens7d >= 850 &&
+      weekly.viewCard.fallback.includes("7 日周度复盘");
+    checks.push({
+      id: "C10",
+      name: "Mobile SSE Streaming & 7-Day Weekly Balance Review",
+      pass: c10Pass,
+      detail: `chunks=${streamedChunks}, deferred7d=${weekly.totalDeferred}, tokens7d=${weekly.totalTokens7d}`,
     });
 
     store.close();

@@ -7,6 +7,8 @@ export interface LLMGenerateRequest {
   userMessage: string;
   activeFacts: MemoryFact[];
   workerContext?: string;
+  modelOverride?: string;
+  forceOffline?: boolean;
 }
 
 export interface LLMGenerateResponse {
@@ -60,13 +62,23 @@ export class LLMProvider {
   public async generate(req: LLMGenerateRequest): Promise<LLMGenerateResponse> {
     const start = performance.now();
 
+    if (req.forceOffline) {
+      return {
+        content: this.offlineRespond(req),
+        provider: "offline-l0",
+        model: "deterministic-v1",
+        latencyMs: Number((performance.now() - start).toFixed(2)),
+      };
+    }
+
     if (this.config.llmProvider === "gemini" && this.config.geminiApiKey) {
+      const model = req.modelOverride || this.config.geminiModel;
       try {
-        const text = await this.callGeminiInteractions(req);
+        const text = await this.callGeminiInteractions(req, model);
         return {
           content: text,
           provider: "gemini",
-          model: this.config.geminiModel,
+          model,
           latencyMs: Number((performance.now() - start).toFixed(2)),
         };
       } catch (err) {
@@ -189,10 +201,33 @@ export class LLMProvider {
   }
 
   /**
-   * Official Gemini Interactions API v1 (`POST /v1/interactions`).
-   * Defaults to `gemini-4-hydrogen` (or user-configured `gemini-4-neon`, `gemini-3.5-flash-lite`, etc.).
+   * Streams incremental text chunks (real Gemini Interactions API `stream: true` step.delta
+   * when configured, or clean deterministic phrase chunking in offline/L0 mode).
    */
-  private async callGeminiInteractions(req: LLMGenerateRequest): Promise<string> {
+  public async *generateStream(
+    req: LLMGenerateRequest
+  ): AsyncGenerator<{ delta: string; provider: string; model: string }> {
+    if (!req.forceOffline && this.config.llmProvider === "gemini" && this.config.geminiApiKey) {
+      const model = req.modelOverride || this.config.geminiModel;
+      try {
+        yield* this.streamGeminiInteractions(req, model);
+        return;
+      } catch {
+        // Fall through cleanly to offline chunk stream
+      }
+    }
+
+    const res = await this.generate(req);
+    const segments = res.content.match(/.{1,18}/gs) || [res.content];
+    for (const seg of segments) {
+      yield { delta: seg, provider: res.provider, model: res.model };
+    }
+  }
+
+  private async *streamGeminiInteractions(
+    req: LLMGenerateRequest,
+    model: string
+  ): AsyncGenerator<{ delta: string; provider: string; model: string }> {
     const historyTranscript = req.history
       .slice(-8)
       .map((m) => `${m.role === "user" ? "User" : "Jarvis"}: ${m.content}`)
@@ -209,7 +244,69 @@ export class LLMProvider {
         "x-goog-api-key": this.config.geminiApiKey,
       },
       body: JSON.stringify({
-        model: this.config.geminiModel,
+        model,
+        system_instruction: this.composeSystem(req),
+        input: promptInput,
+        store: this.config.geminiStoreInteractions,
+        stream: true,
+      }),
+    });
+
+    if (!res.ok || !res.body) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const raw = line.slice(5).trim();
+        if (!raw || raw === "[DONE]") continue;
+        try {
+          const evt = JSON.parse(raw) as {
+            event_type?: string;
+            delta?: { type?: string; text?: string };
+          };
+          if (evt.event_type === "step.delta" && evt.delta?.type === "text" && evt.delta.text) {
+            yield { delta: evt.delta.text, provider: "gemini", model };
+          }
+        } catch {
+          // Ignore malformed SSE comment/heartbeat frames
+        }
+      }
+    }
+  }
+
+  /**
+   * Official Gemini Interactions API v1 (`POST /v1/interactions`).
+   * Defaults to `gemini-4-hydrogen` (or user-configured `gemini-4-neon`, `gemini-3.5-flash-lite`, etc.).
+   */
+  private async callGeminiInteractions(req: LLMGenerateRequest, model = this.config.geminiModel): Promise<string> {
+    const historyTranscript = req.history
+      .slice(-8)
+      .map((m) => `${m.role === "user" ? "User" : "Jarvis"}: ${m.content}`)
+      .join("\n");
+
+    const promptInput = historyTranscript
+      ? `Recent conversation:\n${historyTranscript}\n\nLatest user message:\n${req.userMessage}`
+      : req.userMessage;
+
+    const res = await fetch(`${this.config.geminiApiBase}/v1/interactions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": this.config.geminiApiKey,
+      },
+      body: JSON.stringify({
+        model,
         system_instruction: this.composeSystem(req),
         input: promptInput,
         store: this.config.geminiStoreInteractions,

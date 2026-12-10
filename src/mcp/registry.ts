@@ -1,3 +1,4 @@
+import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import type { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import type { JarvisStore } from "../storage/db.ts";
@@ -91,6 +92,16 @@ export class McpToolRegistry {
           properties: {
             date: { type: "string", description: "Optional YYYY-MM-DD date (defaults to today)" },
           },
+        },
+      },
+      {
+        name: "jarvis_get_weekly_review",
+        description:
+          "Summarize the past 7 days of Life×Work balance, held-back interruptions, and FinOps token spend.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {},
         },
       },
       {
@@ -203,6 +214,10 @@ export class McpToolRegistry {
       case "jarvis_get_evening_digest": {
         const dateStr = typeof args.date === "string" ? args.date : undefined;
         data = buildEveningDigest(this.store, dateStr);
+        break;
+      }
+      case "jarvis_get_weekly_review": {
+        data = buildWeeklyReview(this.store);
         break;
       }
       case "jarvis_evaluate_interruption": {

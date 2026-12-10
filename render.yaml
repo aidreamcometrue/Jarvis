@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: jarvis-personal-agent
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: "8799"
+      - key: HOST
+        value: "0.0.0.0"
+      - key: JARVIS_LLM_PROVIDER
+        value: "gemini"
+      - key: GEMINI_MODEL
+        value: "gemini-4-hydrogen"
+      - key: GEMINI_FAST_MODEL
+        value: "gemini-3.5-flash-lite"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: JARVIS_API_TOKEN
+        generateValue: true
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_ALLOWED_CHAT_IDS
+        sync: false

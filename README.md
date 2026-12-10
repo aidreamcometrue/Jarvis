@@ -67,6 +67,9 @@ iPhone 专注模式自动上报配置详见：[ios/JarvisBridge/SHORTCUTS_SETUP.
 
 ## 四、目录结构与每日开发日志
 
+- `src/llm/finopsRouter.ts` — FinOps 三级模型级联路由（L0 确定性 / L1 轻量快模型 / L2 旗舰模型）+ 80%/100% 预算自动降级 + 死循环与连续报错熔断器
+- `src/balance/weeklyReview.ts` — 近 7 日生活×工作平衡、防打扰战绩与 FinOps 账单周度复盘
+- `Dockerfile` / `render.yaml` — 零依赖 Node 22 一键 24×7 云端托管模板
 - `src/mcp/registry.ts` — 零依赖 MCP JSON-RPC 2.0 工具网关（只读暴露防打扰/平衡/简报工具 + 污点追踪防间接注入 + 公私分域隔离）
 - `src/proactive/digest.ts` — 晚间日终简报聚合器（去重合并白天延后项、过滤纯噪音并输出结构化视图卡）
 - `src/balance/lifeWorkEngine.ts` — 双域（工作×生活）隐私防火墙、过劳保护熔断、24h 反催命冷却与单点聚焦推进引擎

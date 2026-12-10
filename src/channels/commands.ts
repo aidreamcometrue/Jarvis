@@ -1,3 +1,4 @@
+import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import type { JarvisConfig } from "../config.ts";
 import type { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark } from "../eval/benchmark.ts";
@@ -54,6 +55,7 @@ export async function handleChannelInput(
         "/status — 查看当前状态、今日打扰预算与类别惩罚权重",
         "/diary — 立即生成并阅读今日 Persona 日记",
         "/digest — 查看今日白天延后汇总的晚间简报",
+        "/weekly — 查看近 7 日生活×工作与 FinOps 周度复盘",
         "/profile — 查看动态衰减用户画像",
         "/bench — 实跑 40 场景防打扰 Silence Benchmark",
         "/test_push — 触发一次真实主动触达门控测试（放行则带反馈按钮）",
@@ -192,6 +194,11 @@ export async function handleChannelInput(
   if (trimmed === "/digest") {
     const digest = buildEveningDigest(store);
     return { replyText: digest.viewCard.fallback };
+  }
+
+  if (trimmed === "/weekly") {
+    const weekly = buildWeeklyReview(store);
+    return { replyText: weekly.viewCard.fallback };
   }
 
   if (trimmed === "/concerns") {

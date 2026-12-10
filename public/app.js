@@ -11,6 +11,7 @@ const state = {
   pendingAsks: [],
   concerns: [],
   digest: null,
+  weekly: null,
   llm: null,
   bench: null,
 };
@@ -43,6 +44,7 @@ async function refreshState() {
   state.pendingAsks = data.pendingAsks || [];
   state.concerns = data.concerns || [];
   state.digest = data.digest || null;
+  state.weekly = data.weekly || null;
   state.llm = data.llm;
 
   $("#modeSelect").value = state.context.mode;
@@ -79,6 +81,17 @@ function renderBalance() {
           : ""
       }
     </div>
+    ${
+      state.weekly
+        ? `<div class="card">
+             <div class="card-header">
+               <strong>7 日平衡与 FinOps 周览</strong>
+               <span class="badge suppress_silent">${state.weekly.totalTokens7d} tok · $${state.weekly.estimatedUsd7d.toFixed(4)}</span>
+             </div>
+             <div class="muted">${escapeHtml(state.weekly.headline)}</div>
+           </div>`
+        : ""
+    }
   `;
 
   if (b.telemetry.sleepHours !== null) $("#sleepInput").value = b.telemetry.sleepHours;
@@ -375,10 +388,61 @@ $("#chatForm").addEventListener("submit", async (e) => {
   const text = input.value.trim();
   if (!text) return;
   input.value = "";
-  await api("/api/chat", {
-    method: "POST",
-    body: JSON.stringify({ message: text }),
-  });
+
+  const stream = $("#chatStream");
+  const userEl = document.createElement("div");
+  userEl.className = "msg user";
+  userEl.textContent = text;
+  stream.appendChild(userEl);
+
+  const botEl = document.createElement("div");
+  botEl.className = "msg assistant";
+  const textNode = document.createElement("div");
+  textNode.textContent = "…";
+  const tagNode = document.createElement("div");
+  botEl.appendChild(textNode);
+  botEl.appendChild(tagNode);
+  stream.appendChild(botEl);
+  stream.scrollTop = stream.scrollHeight;
+
+  try {
+    const res = await fetch("/api/chat/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: text }),
+    });
+    if (!res.ok || !res.body) throw new Error("stream unavailable");
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    let acc = "";
+    textNode.textContent = "";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const payload = JSON.parse(line.slice(5).trim());
+        if (payload.type === "meta") {
+          tagNode.innerHTML = `<span class="route-tag">${escapeHtml(payload.worker)} · ${escapeHtml(payload.tier)} (${escapeHtml(payload.model)})</span>`;
+        } else if (payload.type === "delta") {
+          acc += payload.text;
+          textNode.textContent = acc;
+          stream.scrollTop = stream.scrollHeight;
+        }
+      }
+    }
+  } catch {
+    await api("/api/chat", {
+      method: "POST",
+      body: JSON.stringify({ message: text }),
+    });
+  }
   await refreshState();
 });
 

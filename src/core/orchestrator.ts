@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { LifeWorkBalanceEngine } from "../balance/lifeWorkEngine.ts";
 import type { JarvisConfig } from "../config.ts";
+import { FinOpsRouter } from "../llm/finopsRouter.ts";
 import { LLMProvider } from "../llm/provider.ts";
 import { DiaryMemoryEngine } from "../memory/diaryMemory.ts";
 import { AntiDisturbanceEngine } from "../proactive/antiDisturbance.ts";
@@ -10,6 +11,7 @@ import type {
   ContextDeltaSnapshot,
   DeviceActivityMode,
   DeviceContextSnapshot,
+  FinOpsDecision,
   PendingAsk,
   ProactiveCandidate,
   ProactiveTraceRecord,
@@ -38,6 +40,7 @@ export class JarvisOrchestrator {
   private readonly balance: LifeWorkBalanceEngine;
   private readonly antiDisturbance: AntiDisturbanceEngine;
   private readonly llm: LLMProvider;
+  private readonly finops: FinOpsRouter;
   private readonly snapshotter: ContextSnapshotter;
   private readonly activeLeases = new Set<string>();
 
@@ -48,7 +51,12 @@ export class JarvisOrchestrator {
     this.balance = new LifeWorkBalanceEngine(store);
     this.antiDisturbance = new AntiDisturbanceEngine(config);
     this.llm = new LLMProvider(config);
+    this.finops = new FinOpsRouter(config, store);
     this.snapshotter = new ContextSnapshotter();
+  }
+
+  public getFinOpsRouter(): FinOpsRouter {
+    return this.finops;
   }
 
   public getMemoryEngine(): DiaryMemoryEngine {
@@ -73,6 +81,7 @@ export class JarvisOrchestrator {
     workerResult: WorkerExecutionResult;
     context: DeviceContextSnapshot;
     contextDelta: ContextDeltaSnapshot;
+    finopsDecision: FinOpsDecision;
     pendingAsk?: PendingAsk;
     createdConcern?: WatchConcern;
   }> {
@@ -83,80 +92,182 @@ export class JarvisOrchestrator {
     this.activeLeases.add(leaseKey);
 
     try {
-      const nowIso = new Date().toISOString();
-      const userMessage: ChatMessage = {
-        id: `msg_${randomUUID().slice(0, 10)}`,
-        role: "user",
-        content: text.trim(),
-        createdAt: nowIso,
-      };
-      this.store.addMessage(userMessage);
-
-      // Update last interaction freshness in device context
-      const ctx = this.store.getDeviceContext();
-      ctx.lastUserReplyMinutesAgo = 0;
-      ctx.updatedAt = nowIso;
-      this.store.setDeviceContext(ctx);
-
-      // Silent internal routing (invisible multi-worker execution)
-      const { workerResult, pendingAsk, createdConcern } = this.routeAndRunSilentWorker(
-        text.trim(),
-        ctx
-      );
-
-      // Persist extracted user facts non-destructively
-      if (workerResult.extractedFacts) {
-        for (const ef of workerResult.extractedFacts) {
-          this.memory.recordFact({
-            factKey: ef.factKey,
-            factValue: ef.factValue,
-            category: ef.category,
-            halfLifeDays: ef.halfLifeDays,
-            source: `worker:${workerResult.worker}`,
-          });
-        }
-      }
-
-      // Compute compact Persona-style delta snapshot (only changed fields)
-      const contextDelta = this.snapshotter.capture({
-        device: this.store.getDeviceContext(),
-        balance: this.balance.computeBalanceSnapshot(),
-        openAsks: this.store.listPendingAsks(true),
-        watchingConcerns: this.store.listConcerns(true),
-        dailyBudgetLimit: this.config.dailyInterruptionBudget,
+      const prepared = this.prepareTurn(text);
+      const llmRes = await this.llm.generate({
+        systemPrompt: `${PERSONA_SYSTEM_PROMPT}\n\n${prepared.contextDelta.renderedBlock}`,
+        history: prepared.history,
+        userMessage: prepared.cleanText,
+        activeFacts: prepared.rankedProfile,
+        workerContext: prepared.workerResult.summary,
+        modelOverride: prepared.finopsDecision.model,
+        forceOffline: prepared.finopsDecision.tier === "L0",
       });
 
-      const rankedProfile = this.memory.getRankedProfile();
-      const history = this.store.getRecentMessages(12);
-      const llmRes = await this.llm.generate({
-        systemPrompt: `${PERSONA_SYSTEM_PROMPT}\n\n${contextDelta.renderedBlock}`,
-        history,
-        userMessage: text.trim(),
-        activeFacts: rankedProfile,
-        workerContext: workerResult.summary,
+      this.finops.logUsage({
+        decision: prepared.finopsDecision,
+        provider: llmRes.provider,
+        workerRoute: prepared.workerResult.worker,
+        promptText: `${prepared.contextDelta.renderedBlock}\n${prepared.cleanText}`,
+        outputText: llmRes.content,
       });
 
       const assistantMessage: ChatMessage = {
         id: `msg_${randomUUID().slice(0, 10)}`,
         role: "assistant",
         content: llmRes.content,
-        workerRoute: workerResult.worker,
+        workerRoute: `${prepared.workerResult.worker}:${prepared.finopsDecision.tier}`,
         createdAt: new Date().toISOString(),
       };
       this.store.addMessage(assistantMessage);
 
       return {
-        userMessage,
+        userMessage: prepared.userMessage,
         assistantMessage,
-        workerResult,
+        workerResult: prepared.workerResult,
         context: this.store.getDeviceContext(),
-        contextDelta,
-        pendingAsk,
-        createdConcern,
+        contextDelta: prepared.contextDelta,
+        finopsDecision: prepared.finopsDecision,
+        pendingAsk: prepared.pendingAsk,
+        createdConcern: prepared.createdConcern,
       };
     } finally {
       this.activeLeases.delete(leaseKey);
     }
+  }
+
+  /**
+   * Mobile SSE streaming turn handler: yields meta -> incremental delta chunks -> done.
+   */
+  public async *handleUserMessageStream(text: string): AsyncGenerator<
+    | {
+        type: "meta";
+        worker: WorkerExecutionResult["worker"];
+        tier: FinOpsDecision["tier"];
+        model: string;
+        finopsReason: string;
+        contextDelta: ContextDeltaSnapshot;
+      }
+    | { type: "delta"; text: string }
+    | { type: "done"; assistantMessage: ChatMessage; finopsDecision: FinOpsDecision }
+  > {
+    const leaseKey = "chat_turn";
+    if (this.activeLeases.has(leaseKey)) {
+      throw new Error("Atomic lease busy: another turn is currently executing.");
+    }
+    this.activeLeases.add(leaseKey);
+
+    try {
+      const prepared = this.prepareTurn(text);
+      yield {
+        type: "meta",
+        worker: prepared.workerResult.worker,
+        tier: prepared.finopsDecision.tier,
+        model: prepared.finopsDecision.model,
+        finopsReason: prepared.finopsDecision.reason,
+        contextDelta: prepared.contextDelta,
+      };
+
+      let fullText = "";
+      let usedProvider = "offline";
+      for await (const chunk of this.llm.generateStream({
+        systemPrompt: `${PERSONA_SYSTEM_PROMPT}\n\n${prepared.contextDelta.renderedBlock}`,
+        history: prepared.history,
+        userMessage: prepared.cleanText,
+        activeFacts: prepared.rankedProfile,
+        workerContext: prepared.workerResult.summary,
+        modelOverride: prepared.finopsDecision.model,
+        forceOffline: prepared.finopsDecision.tier === "L0",
+      })) {
+        fullText += chunk.delta;
+        usedProvider = chunk.provider;
+        yield { type: "delta", text: chunk.delta };
+      }
+
+      this.finops.logUsage({
+        decision: prepared.finopsDecision,
+        provider: usedProvider,
+        workerRoute: prepared.workerResult.worker,
+        promptText: `${prepared.contextDelta.renderedBlock}\n${prepared.cleanText}`,
+        outputText: fullText,
+      });
+
+      const assistantMessage: ChatMessage = {
+        id: `msg_${randomUUID().slice(0, 10)}`,
+        role: "assistant",
+        content: fullText,
+        workerRoute: `${prepared.workerResult.worker}:${prepared.finopsDecision.tier}`,
+        createdAt: new Date().toISOString(),
+      };
+      this.store.addMessage(assistantMessage);
+
+      yield {
+        type: "done",
+        assistantMessage,
+        finopsDecision: prepared.finopsDecision,
+      };
+    } finally {
+      this.activeLeases.delete(leaseKey);
+    }
+  }
+
+  private prepareTurn(text: string) {
+    const cleanText = text.trim();
+    const nowIso = new Date().toISOString();
+    const userMessage: ChatMessage = {
+      id: `msg_${randomUUID().slice(0, 10)}`,
+      role: "user",
+      content: cleanText,
+      createdAt: nowIso,
+    };
+    this.store.addMessage(userMessage);
+
+    const ctx = this.store.getDeviceContext();
+    ctx.lastUserReplyMinutesAgo = 0;
+    ctx.updatedAt = nowIso;
+    this.store.setDeviceContext(ctx);
+
+    const { workerResult, pendingAsk, createdConcern } = this.routeAndRunSilentWorker(
+      cleanText,
+      ctx
+    );
+
+    if (workerResult.extractedFacts) {
+      for (const ef of workerResult.extractedFacts) {
+        this.memory.recordFact({
+          factKey: ef.factKey,
+          factValue: ef.factValue,
+          category: ef.category,
+          halfLifeDays: ef.halfLifeDays,
+          source: `worker:${workerResult.worker}`,
+        });
+      }
+    }
+
+    const contextDelta = this.snapshotter.capture({
+      device: this.store.getDeviceContext(),
+      balance: this.balance.computeBalanceSnapshot(),
+      openAsks: this.store.listPendingAsks(true),
+      watchingConcerns: this.store.listConcerns(true),
+      dailyBudgetLimit: this.config.dailyInterruptionBudget,
+    });
+
+    const finopsDecision = this.finops.route(
+      cleanText,
+      workerResult.worker,
+      Boolean(workerResult.summary)
+    );
+
+    return {
+      cleanText,
+      userMessage,
+      workerResult,
+      pendingAsk,
+      createdConcern,
+      contextDelta,
+      finopsDecision,
+      rankedProfile: this.memory.getRankedProfile(),
+      history: this.store.getRecentMessages(12),
+    };
   }
 
   public evaluateProactiveEvent(

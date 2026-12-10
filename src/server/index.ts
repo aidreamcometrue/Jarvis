@@ -4,6 +4,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import { ChannelManager } from "../channels/manager.ts";
 import { loadConfig, type JarvisConfig } from "../config.ts";
 import { JarvisOrchestrator } from "../core/orchestrator.ts";
@@ -121,7 +122,7 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, {
           ok: true,
           service: "jarvis-personal-agent",
-          version: "0.5.0",
+          version: "0.6.0",
           llmProvider: config.llmProvider,
           llmModel:
             config.llmProvider === "gemini"
@@ -162,6 +163,7 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
           askCards: pendingAsks.map(buildPendingAskViewCard),
           concerns: activeStore.listConcerns(false),
           digest: buildEveningDigest(activeStore),
+          weekly: buildWeeklyReview(activeStore),
           mcpTools: mcp.listTools(),
           llm: {
             provider: config.llmProvider,
@@ -190,6 +192,24 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         }
         const result = await orchestrator.handleUserMessage(text);
         return sendJson(res, 200, { ok: true, ...result });
+      }
+
+      if (method === "POST" && pathname === "/api/chat/stream") {
+        const body = await readBody(req);
+        const text = String(body.message || "").trim();
+        if (!text) {
+          return sendJson(res, 400, { ok: false, error: "message is required" });
+        }
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+        });
+        for await (const evt of orchestrator.handleUserMessageStream(text)) {
+          res.write(`event: ${evt.type}\ndata: ${JSON.stringify(evt)}\n\n`);
+        }
+        res.end();
+        return;
       }
 
       if (method === "POST" && pathname === "/api/context") {
@@ -398,6 +418,21 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, { ok: true, digest });
       }
 
+      if (method === "GET" && pathname === "/api/weekly") {
+        const weekly = buildWeeklyReview(activeStore);
+        return sendJson(res, 200, { ok: true, weekly });
+      }
+
+      if (method === "GET" && pathname === "/api/finops") {
+        const since7d = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+        return sendJson(res, 200, {
+          ok: true,
+          dailyTokensUsed: activeStore.getDailyTokenTotal(),
+          dailyTokenBudget: config.dailyTokenBudget,
+          last7d: activeStore.getFinOpsSummarySince(since7d),
+        });
+      }
+
       if (method === "GET" && pathname === "/api/mcp/tools") {
         return sendJson(res, 200, { ok: true, tools: mcp.listTools() });
       }
@@ -444,7 +479,7 @@ if (isMain) {
   server.listen(config.port, config.host, async () => {
     await channels.startAll();
     const lans = getLanAddresses();
-    console.log(`\nJarvis Personal Agent v0.5 running (${config.llmProvider}${config.llmProvider === "gemini" ? `:${config.geminiModel}` : ""} mode)`);
+    console.log(`\nJarvis Personal Agent v0.6 running (${config.llmProvider}${config.llmProvider === "gemini" ? `:${config.geminiModel}` : ""} mode)`);
     console.log(`  Local  : http://localhost:${config.port}`);
     for (const ip of lans) {
       console.log(`  iPhone : http://${ip}:${config.port}  (Safari -> Share -> Add to Home Screen)`);

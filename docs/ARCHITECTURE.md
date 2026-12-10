@@ -39,3 +39,11 @@
 ## ADR-010: Deduplicated Evening Digest for Held-Back Events
 - **Context**: Deferring daytime interruptions without surfacing a clean summary causes users to distrust silent agents ("did it drop something important?").
 - **Decision**: Aggregate daytime `defer_to_digest` traces via `EveningDigestAggregator` (deduplicated by category + title, ranked by `expectedValue`) into one calm evening card (`GET /api/digest` + `/digest` + Mobile PWA), while keeping `suppress_silent` pure noise out of sight except for a single count.
+
+## ADR-011: FinOps 3-Tier Cascade Router & Runaway Circuit Breaker
+- **Context**: Always-on Personal Agents risk runaway background token bills when routing every simple message to frontier models or looping on repeated tool errors.
+- **Decision**: Route turns across `L0` (deterministic local workers, 0 tokens), `L1` (`gemini-3.5-flash-lite` fast tier), and `L2` (`gemini-4-hydrogen` / `gemini-4-neon` deep planning tier). Enforce daily token budget downgrade (`>=80%` `L2 -> L1`, `>=100%` `-> L0`) plus a 3-error / 3-repeat-prompt circuit breaker logged to SQLite `finops_ledger`.
+
+## ADR-012: Mobile-First SSE Streaming & Zero-Build Container Deployment
+- **Context**: Waiting for complete responses feels sluggish on mobile 5G, and running only on a laptop disconnects when the lid closes.
+- **Decision**: Expose `POST /api/chat/stream` (`text/event-stream`) backed by Gemini Interactions API `stream: true` (`step.delta`) and ship a zero-`npm-install` Node 22 `Dockerfile` + `render.yaml` for 1-click 24×7 cloud hosting.

@@ -218,6 +218,51 @@ export interface JarvisViewCard {
   items: JarvisViewItem[];
 }
 
+export type ModelTier = "L0" | "L1" | "L2";
+
+export interface FinOpsUsageRecord {
+  id: string;
+  tier: ModelTier;
+  provider: string;
+  model: string;
+  workerRoute: string;
+  inputTokensEst: number;
+  outputTokensEst: number;
+  estimatedUsd: number;
+  downgradedFrom?: ModelTier | null;
+  circuitBroken: boolean;
+  createdAt: string;
+}
+
+export interface FinOpsDecision {
+  tier: ModelTier;
+  model: string;
+  downgradedFrom: ModelTier | null;
+  circuitBroken: boolean;
+  reason: string;
+  dailyTokensUsed: number;
+  dailyTokenBudget: number;
+}
+
+export interface WeeklyReviewReport {
+  startDate: string;
+  endDate: string;
+  daysTracked: number;
+  avgSleepHours: number | null;
+  workoutDays: number;
+  overworkDays: number;
+  totalNotified: number;
+  totalDeferred: number;
+  totalSuppressedNoise: number;
+  feedbackAccepted: number;
+  feedbackDismissed: number;
+  totalTokens7d: number;
+  estimatedUsd7d: number;
+  headline: string;
+  viewCard: JarvisViewCard;
+  markdown: string;
+}
+
 export interface ContextDeltaSnapshot {
   timestamp: string;
   isFull: boolean;

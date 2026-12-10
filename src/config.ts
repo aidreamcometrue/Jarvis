@@ -10,8 +10,10 @@ export interface JarvisConfig {
   geminiApiKey: string;
   geminiApiBase: string;
   geminiModel: string;
+  geminiFastModel: string;
   geminiStoreInteractions: boolean;
   geminiUseDecisionApi: boolean;
+  dailyTokenBudget: number;
   openaiApiKey: string;
   openaiBaseUrl: string;
   openaiModel: string;
@@ -81,8 +83,10 @@ export function loadConfig(cwd = process.cwd()): JarvisConfig {
       process.env.GEMINI_API_BASE || "https://generativelanguage.googleapis.com"
     ).replace(/\/+$/, ""),
     geminiModel: process.env.GEMINI_MODEL || "gemini-4-hydrogen",
+    geminiFastModel: process.env.GEMINI_FAST_MODEL || "gemini-3.5-flash-lite",
     geminiStoreInteractions: process.env.GEMINI_STORE_INTERACTIONS === "true",
     geminiUseDecisionApi: process.env.GEMINI_USE_DECISION_API === "true",
+    dailyTokenBudget: Number(process.env.JARVIS_DAILY_TOKEN_BUDGET || 120000),
     openaiApiKey: process.env.OPENAI_API_KEY || "",
     openaiBaseUrl: (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, ""),
     openaiModel: process.env.OPENAI_MODEL || "gpt-4o-mini",

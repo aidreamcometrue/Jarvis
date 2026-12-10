@@ -9,6 +9,7 @@ import type {
   DeviceContextSnapshot,
   DiaryEntry,
   FeedbackSignal,
+  FinOpsUsageRecord,
   MemoryFact,
   PendingAsk,
   ProactiveCategory,
@@ -162,6 +163,21 @@ export class JarvisStore {
         evidence_report TEXT,
         created_at TEXT NOT NULL,
         closed_at TEXT
+      );
+
+      -- FinOps token & cost accounting ledger (V0.6)
+      CREATE TABLE IF NOT EXISTS finops_ledger (
+        id TEXT PRIMARY KEY,
+        tier TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        worker_route TEXT NOT NULL,
+        input_tokens_est INTEGER NOT NULL,
+        output_tokens_est INTEGER NOT NULL,
+        estimated_usd REAL NOT NULL,
+        downgraded_from TEXT,
+        circuit_broken INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
       );
     `);
   }
@@ -805,5 +821,110 @@ export class JarvisStore {
     };
     this.saveConcern(closed);
     return closed;
+  }
+
+  public addFinOpsUsage(rec: FinOpsUsageRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO finops_ledger
+         (id, tier, provider, model, worker_route, input_tokens_est, output_tokens_est,
+          estimated_usd, downgraded_from, circuit_broken, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        rec.id,
+        rec.tier,
+        rec.provider,
+        rec.model,
+        rec.workerRoute,
+        rec.inputTokensEst,
+        rec.outputTokensEst,
+        rec.estimatedUsd,
+        rec.downgradedFrom ?? null,
+        rec.circuitBroken ? 1 : 0,
+        rec.createdAt
+      );
+  }
+
+  public getDailyTokenTotal(datePrefix = new Date().toISOString().slice(0, 10)): number {
+    const row = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(input_tokens_est + output_tokens_est), 0) AS total
+         FROM finops_ledger WHERE created_at LIKE ?`
+      )
+      .get(`${datePrefix}%`) as Record<string, unknown>;
+    return Number(row?.total ?? 0);
+  }
+
+  public getFinOpsSummarySince(sinceIso: string): {
+    totalTokens: number;
+    estimatedUsd: number;
+    calls: number;
+    byTier: Record<string, number>;
+  } {
+    const rows = this.db
+      .prepare(
+        `SELECT tier, input_tokens_est, output_tokens_est, estimated_usd
+         FROM finops_ledger WHERE created_at >= ?`
+      )
+      .all(sinceIso) as Array<Record<string, unknown>>;
+
+    let totalTokens = 0;
+    let estimatedUsd = 0;
+    const byTier: Record<string, number> = { L0: 0, L1: 0, L2: 0 };
+    for (const r of rows) {
+      const t = Number(r.input_tokens_est) + Number(r.output_tokens_est);
+      totalTokens += t;
+      estimatedUsd += Number(r.estimated_usd);
+      const tier = String(r.tier);
+      byTier[tier] = (byTier[tier] ?? 0) + 1;
+    }
+    return {
+      totalTokens,
+      estimatedUsd: Number(estimatedUsd.toFixed(5)),
+      calls: rows.length,
+      byTier,
+    };
+  }
+
+  public getTelemetryRange(startDate: string, endDate: string): DailyTelemetry[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM daily_telemetry WHERE date >= ? AND date <= ? ORDER BY date ASC`
+      )
+      .all(startDate, endDate) as Array<Record<string, unknown>>;
+
+    return rows.map((row) => ({
+      date: String(row.date),
+      sleepHours: row.sleep_hours === null ? null : Number(row.sleep_hours),
+      workoutDone: Boolean(row.workout_done),
+      presenceMinutes: Number(row.presence_minutes),
+      energyScore: row.energy_score === null ? null : Number(row.energy_score),
+      workHours: Number(row.work_hours),
+      meetingCount: Number(row.meeting_count),
+      deepWorkMinutes: Number(row.deep_work_minutes),
+      updatedAt: String(row.updated_at),
+    }));
+  }
+
+  public getTracesSince(sinceIso: string): ProactiveTraceRecord[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM proactive_traces WHERE created_at >= ? ORDER BY created_at ASC`)
+      .all(sinceIso) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      candidateId: String(r.candidate_id),
+      category: r.category as ProactiveCategory,
+      title: String(r.title),
+      body: String(r.body),
+      decision: r.decision as ProactiveTraceRecord["decision"],
+      reason: String(r.reason),
+      score: JSON.parse(String(r.score_json)),
+      contextSnapshot: JSON.parse(String(r.context_json)),
+      feedback: r.feedback ? (r.feedback as FeedbackSignal) : undefined,
+      latencyMs: Number(r.latency_ms),
+      createdAt: String(r.created_at),
+    }));
   }
 }
