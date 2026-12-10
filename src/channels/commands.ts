@@ -1,6 +1,7 @@
 import type { JarvisConfig } from "../config.ts";
 import type { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark } from "../eval/benchmark.ts";
+import { buildEveningDigest } from "../proactive/digest.ts";
 import { runRuntimeConformance } from "../runtime/conformance.ts";
 import type { JarvisStore } from "../storage/db.ts";
 import type { DeviceActivityMode, ProactiveTraceRecord } from "../types.ts";
@@ -52,8 +53,9 @@ export async function handleChannelInput(
         "/checkin sleep=7.5 work=8 meetings=2 workout=yes — 同步今日体征",
         "/status — 查看当前状态、今日打扰预算与类别惩罚权重",
         "/diary — 立即生成并阅读今日 Persona 日记",
+        "/digest — 查看今日白天延后汇总的晚间简报",
         "/profile — 查看动态衰减用户画像",
-        "/bench — 实跑 24 场景防打扰 Silence Benchmark",
+        "/bench — 实跑 40 场景防打扰 Silence Benchmark",
         "/test_push — 触发一次真实主动触达门控测试（放行则带反馈按钮）",
       ].join("\n"),
     };
@@ -185,6 +187,11 @@ export async function handleChannelInput(
         ).toFixed(2)})`
     );
     return { replyText: `动态衰减画像（按权重排序）：\n${lines.join("\n")}` };
+  }
+
+  if (trimmed === "/digest") {
+    const digest = buildEveningDigest(store);
+    return { replyText: digest.viewCard.fallback };
   }
 
   if (trimmed === "/concerns") {

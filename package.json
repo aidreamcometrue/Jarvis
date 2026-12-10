@@ -1,6 +1,6 @@
 {
   "name": "jarvis-personal-agent",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Mobile-first Personal Agent framework with Single Front-Door Persona, AdTech-inspired Anti-Disturbance Engine, Daily Persona Diary, and Silence Benchmark.",
   "type": "module",
   "engines": {

@@ -10,6 +10,7 @@ const state = {
   commitments: [],
   pendingAsks: [],
   concerns: [],
+  digest: null,
   llm: null,
   bench: null,
 };
@@ -41,6 +42,7 @@ async function refreshState() {
   state.commitments = data.commitments || [];
   state.pendingAsks = data.pendingAsks || [];
   state.concerns = data.concerns || [];
+  state.digest = data.digest || null;
   state.llm = data.llm;
 
   $("#modeSelect").value = state.context.mode;
@@ -210,6 +212,31 @@ function renderProactiveBanner() {
 }
 
 function renderDiaryAndProfile() {
+  const digestBox = $("#digestBox");
+  const dig = state.digest;
+  if (digestBox && dig) {
+    const items = (dig.buckets || []).flatMap((b) => b.items);
+    digestBox.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <strong>${escapeHtml(dig.date)} 汇总</strong>
+          <span class="badge defer_to_digest">延后 ${dig.deferredCount} · 拦噪 ${dig.suppressedNoiseCount}</span>
+        </div>
+        ${
+          items.length === 0
+            ? `<div class="muted">今日暂无延后事项，所有低信噪比噪音已静默过滤。</div>`
+            : items
+                .slice(0, 5)
+                .map(
+                  (it) =>
+                    `<div style="margin-top:6px;">• <strong>${escapeHtml(it.title)}</strong> <span class="muted">(${escapeHtml(it.heldDuringMode)} · EV=${it.expectedValue})</span></div>`
+                )
+                .join("")
+        }
+      </div>
+    `;
+  }
+
   const diaryList = $("#diaryList");
   if (state.diaries.length === 0) {
     diaryList.innerHTML = `<div class="card muted">还没有日记。点击右上角「写今日日记」，让 Jarvis 把今天的互动和拦截记录压缩成一篇可读反思。</div>`;

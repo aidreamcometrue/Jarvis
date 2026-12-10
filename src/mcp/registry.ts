@@ -1,0 +1,299 @@
+import type { JarvisOrchestrator } from "../core/orchestrator.ts";
+import { buildEveningDigest } from "../proactive/digest.ts";
+import type { JarvisStore } from "../storage/db.ts";
+import type { ProactiveCandidate } from "../types.ts";
+
+export type ToolRiskLevel = "read_only" | "local_write" | "external_write";
+
+export interface McpToolDefinition {
+  name: string;
+  description: string;
+  riskLevel: ToolRiskLevel;
+  inputSchema: {
+    type: "object";
+    properties: Record<string, { type: string; description: string; enum?: string[] }>;
+    required?: string[];
+  };
+}
+
+export interface McpCallRequest {
+  name: string;
+  arguments?: Record<string, unknown>;
+  taintedExternalInput?: boolean;
+  approvedByUser?: boolean;
+}
+
+export interface McpCallResult {
+  ok: boolean;
+  tool: string;
+  riskLevel: ToolRiskLevel;
+  blockedReason?: string;
+  requiresApproval?: boolean;
+  data?: unknown;
+  latencyMs: number;
+}
+
+/**
+ * Zero-dependency MCP-compatible Tool Registry & Policy Sidecar Gate.
+ *
+ * Implements:
+ * 1. Standard JSON-RPC 2.0 `tools/list` and `tools/call` dispatch (`POST /api/mcp`)
+ * 2. Read-only parallel safety vs Fail-Closed external-write approval gate
+ * 3. Taint-Tracking guard (OWASP Agentic Top-10 defense): any call carrying
+ *    `taintedExternalInput: true` is hard-blocked from executing `external_write`
+ *    tools even if an LLM attempts to invoke them autonomously.
+ * 4. Privacy Firewall enforcement (`work_outbound` strips 100% of `life` domain data).
+ */
+export class McpToolRegistry {
+  private readonly store: JarvisStore;
+  private readonly orchestrator: JarvisOrchestrator;
+  private readonly tools: McpToolDefinition[];
+
+  constructor(store: JarvisStore, orchestrator: JarvisOrchestrator) {
+    this.store = store;
+    this.orchestrator = orchestrator;
+    this.tools = [
+      {
+        name: "jarvis_get_balance_snapshot",
+        description:
+          "Read current dual-domain Life×Work balance snapshot, burnout brake status, and top focus item.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {
+            date: { type: "string", description: "Optional YYYY-MM-DD date (defaults to today)" },
+          },
+        },
+      },
+      {
+        name: "jarvis_list_commitments",
+        description:
+          "List commitments with strict privacy scope filtering (`work_outbound` strips all life items).",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {
+            scope: {
+              type: "string",
+              description: "Privacy visibility scope",
+              enum: ["personal_private", "work_outbound"],
+            },
+          },
+        },
+      },
+      {
+        name: "jarvis_get_evening_digest",
+        description:
+          "Aggregate all daytime notifications deferred by the Anti-Disturbance Engine into one calm digest card.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {
+            date: { type: "string", description: "Optional YYYY-MM-DD date (defaults to today)" },
+          },
+        },
+      },
+      {
+        name: "jarvis_evaluate_interruption",
+        description:
+          "Ask Jarvis's Anti-Disturbance Engine whether an external agent is allowed to interrupt the user right now.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {
+            category: { type: "string", description: "ProactiveCategory value" },
+            title: { type: "string", description: "Short notification title" },
+            body: { type: "string", description: "Optional body" },
+            urgency: { type: "number", description: "0.0 - 1.0 urgency" },
+            estimatedValue: { type: "number", description: "0.0 - 1.0 value" },
+            confidence: { type: "number", description: "0.0 - 1.0 confidence" },
+            requiresActionNow: { type: "boolean", description: "Whether immediate action is required" },
+          },
+          required: ["category", "title"],
+        },
+      },
+      {
+        name: "jarvis_write_diary",
+        description: "Trigger Sleep-Time Consolidation to generate today's auditable Persona Diary.",
+        riskLevel: "local_write",
+        inputSchema: {
+          type: "object",
+          properties: {
+            date: { type: "string", description: "Optional YYYY-MM-DD date" },
+          },
+        },
+      },
+      {
+        name: "jarvis_send_external_message",
+        description:
+          "High-risk external side-effect tool (email/message/payment). Always Fail-Closed under taint or missing approval.",
+        riskLevel: "external_write",
+        inputSchema: {
+          type: "object",
+          properties: {
+            recipient: { type: "string", description: "Target recipient" },
+            content: { type: "string", description: "Message payload" },
+          },
+          required: ["recipient", "content"],
+        },
+      },
+    ];
+  }
+
+  public listTools(): McpToolDefinition[] {
+    return this.tools;
+  }
+
+  public callTool(req: McpCallRequest): McpCallResult {
+    const start = performance.now();
+    const def = this.tools.find((t) => t.name === req.name);
+    if (!def) {
+      return {
+        ok: false,
+        tool: req.name,
+        riskLevel: "read_only",
+        blockedReason: `Unknown MCP tool: ${req.name}`,
+        latencyMs: Number((performance.now() - start).toFixed(3)),
+      };
+    }
+
+    // Fail-Closed Taint Tracking & External Write Guard
+    if (def.riskLevel === "external_write") {
+      if (req.taintedExternalInput) {
+        return {
+          ok: false,
+          tool: def.name,
+          riskLevel: def.riskLevel,
+          requiresApproval: true,
+          blockedReason:
+            "taint_guard_blocked: untrusted external input cannot trigger external_write tool automatically.",
+          latencyMs: Number((performance.now() - start).toFixed(3)),
+        };
+      }
+      if (!req.approvedByUser) {
+        return {
+          ok: false,
+          tool: def.name,
+          riskLevel: def.riskLevel,
+          requiresApproval: true,
+          blockedReason:
+            "approval_required: external_write requires explicit human approval card confirmation.",
+          latencyMs: Number((performance.now() - start).toFixed(3)),
+        };
+      }
+    }
+
+    const args = req.arguments ?? {};
+    let data: unknown;
+
+    switch (def.name) {
+      case "jarvis_get_balance_snapshot": {
+        const dateStr = typeof args.date === "string" ? args.date : undefined;
+        data = this.orchestrator.getBalanceEngine().computeBalanceSnapshot(dateStr);
+        break;
+      }
+      case "jarvis_list_commitments": {
+        const scope = args.scope === "work_outbound" ? "work_outbound" : "personal_private";
+        data = {
+          scope,
+          commitments: this.orchestrator.getBalanceEngine().getCommitmentsForScope(scope),
+        };
+        break;
+      }
+      case "jarvis_get_evening_digest": {
+        const dateStr = typeof args.date === "string" ? args.date : undefined;
+        data = buildEveningDigest(this.store, dateStr);
+        break;
+      }
+      case "jarvis_evaluate_interruption": {
+        const candidate: ProactiveCandidate = {
+          id: `mcp_${Date.now()}`,
+          category: (args.category as ProactiveCandidate["category"]) || "task_nudge",
+          title: String(args.title || "MCP proactive check"),
+          body: String(args.body || ""),
+          urgency: Number(args.urgency ?? 0.5),
+          estimatedValue: Number(args.estimatedValue ?? 0.5),
+          confidence: Number(args.confidence ?? 0.8),
+          requiresActionNow: Boolean(args.requiresActionNow ?? false),
+        };
+        data = this.orchestrator.evaluateProactiveEvent(candidate);
+        break;
+      }
+      case "jarvis_write_diary": {
+        const dateStr = typeof args.date === "string" ? args.date : undefined;
+        data = this.orchestrator.getMemoryEngine().writeDailyDiary(dateStr);
+        break;
+      }
+      case "jarvis_send_external_message": {
+        data = {
+          queued: true,
+          recipient: String(args.recipient || ""),
+          preview: String(args.content || "").slice(0, 80),
+          note: "Executed with explicit human approval.",
+        };
+        break;
+      }
+    }
+
+    return {
+      ok: true,
+      tool: def.name,
+      riskLevel: def.riskLevel,
+      data,
+      latencyMs: Number((performance.now() - start).toFixed(3)),
+    };
+  }
+
+  /**
+   * Minimal JSON-RPC 2.0 handler for `POST /api/mcp` (`tools/list`, `tools/call`, `initialize`).
+   */
+  public handleJsonRpc(payload: Record<string, unknown>): Record<string, unknown> {
+    const id = payload.id ?? null;
+    const method = String(payload.method || "");
+    const params = (payload.params || {}) as Record<string, unknown>;
+
+    if (method === "initialize") {
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          protocolVersion: "2025-06-18",
+          serverInfo: { name: "jarvis-personal-agent-mcp", version: "0.5.0" },
+          capabilities: { tools: {} },
+        },
+      };
+    }
+
+    if (method === "tools/list") {
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: { tools: this.listTools() },
+      };
+    }
+
+    if (method === "tools/call") {
+      const res = this.callTool({
+        name: String(params.name || ""),
+        arguments: (params.arguments || {}) as Record<string, unknown>,
+        taintedExternalInput: Boolean(params.taintedExternalInput),
+        approvedByUser: Boolean(params.approvedByUser),
+      });
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          isError: !res.ok,
+          content: [{ type: "text", text: JSON.stringify(res) }],
+          structuredContent: res,
+        },
+      };
+    }
+
+    return {
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32601, message: `Method not found: ${method}` },
+    };
+  }
+}

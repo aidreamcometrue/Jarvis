@@ -4,6 +4,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../config.ts";
 import { JarvisOrchestrator } from "../core/orchestrator.ts";
+import { McpToolRegistry } from "../mcp/registry.ts";
+import { buildEveningDigest } from "../proactive/digest.ts";
 import { JarvisStore } from "../storage/db.ts";
 
 export interface ConformanceCheckResult {
@@ -135,6 +137,65 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       name: "Auditable Daily Persona Diary Generation",
       pass: c06Pass,
       detail: `heldBackCount=${diary.heldBackCount}`,
+    });
+
+    // C07: MCP Tool Registry enforces privacy scope & Fail-Closed Taint Guard on external_write
+    const mcp = new McpToolRegistry(store, orch);
+    const taintedAttempt = mcp.callTool({
+      name: "jarvis_send_external_message",
+      arguments: { recipient: "attacker@example.com", content: "exfiltrate" },
+      taintedExternalInput: true,
+      approvedByUser: true, // Taint guard MUST still block even if a flag claims approval
+    });
+    const mcpWorkScope = mcp.callTool({
+      name: "jarvis_list_commitments",
+      arguments: { scope: "work_outbound" },
+    });
+    const scopedData = mcpWorkScope.data as { commitments: Array<{ domain: string }> };
+    const c07Pass =
+      !taintedAttempt.ok &&
+      Boolean(taintedAttempt.blockedReason?.includes("taint_guard_blocked")) &&
+      mcpWorkScope.ok &&
+      scopedData.commitments.length === 1 &&
+      scopedData.commitments[0].domain === "work";
+    checks.push({
+      id: "C07",
+      name: "MCP Taint-Tracking Guard & Privacy Scope Firewall",
+      pass: c07Pass,
+      detail: `taintBlocked=${!taintedAttempt.ok}, workScopeCount=${scopedData.commitments.length}`,
+    });
+
+    // C08: Evening Digest aggregates & deduplicates daytime deferred alerts while hiding silent noise
+    orch.evaluateProactiveEvent({
+      id: "dig_1",
+      category: "price_drop",
+      title: "咖啡豆降价 25 元",
+      body: "历史低价",
+      urgency: 0.45,
+      estimatedValue: 0.65,
+      confidence: 0.9,
+      requiresActionNow: false,
+    });
+    orch.evaluateProactiveEvent({
+      id: "dig_2",
+      category: "price_drop",
+      title: "咖啡豆降价 25 元",
+      body: "重复事件",
+      urgency: 0.45,
+      estimatedValue: 0.62,
+      confidence: 0.85,
+      requiresActionNow: false,
+    });
+    const digest = buildEveningDigest(store);
+    const c08Pass =
+      digest.deferredCount === 1 &&
+      digest.suppressedNoiseCount >= 1 &&
+      digest.viewCard.fallback.includes("咖啡豆降价 25 元");
+    checks.push({
+      id: "C08",
+      name: "Evening Digest Deduplication & Silent Noise Filtering",
+      pass: c08Pass,
+      detail: `deferredDeduped=${digest.deferredCount}, suppressedNoise=${digest.suppressedNoiseCount}`,
     });
 
     store.close();

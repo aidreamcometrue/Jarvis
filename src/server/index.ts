@@ -8,6 +8,8 @@ import { ChannelManager } from "../channels/manager.ts";
 import { loadConfig, type JarvisConfig } from "../config.ts";
 import { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark } from "../eval/benchmark.ts";
+import { McpToolRegistry } from "../mcp/registry.ts";
+import { buildEveningDigest } from "../proactive/digest.ts";
 import { runRuntimeConformance } from "../runtime/conformance.ts";
 import { JarvisStore } from "../storage/db.ts";
 import { buildBalanceViewCard, buildPendingAskViewCard } from "../views/mobileCard.ts";
@@ -75,10 +77,12 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
   store: JarvisStore;
   orchestrator: JarvisOrchestrator;
   channels: ChannelManager;
+  mcp: McpToolRegistry;
 } {
   const activeStore = store ?? new JarvisStore(config.dataDir);
   const orchestrator = new JarvisOrchestrator(config, activeStore);
   const channels = new ChannelManager(config, activeStore, orchestrator);
+  const mcp = new McpToolRegistry(activeStore, orchestrator);
 
   if (activeStore.getActiveFacts().length === 0 && activeStore.getRecentMessages(1).length === 0) {
     orchestrator.getMemoryEngine().recordFact({
@@ -117,7 +121,7 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, {
           ok: true,
           service: "jarvis-personal-agent",
-          version: "0.4.0",
+          version: "0.5.0",
           llmProvider: config.llmProvider,
           llmModel:
             config.llmProvider === "gemini"
@@ -157,6 +161,8 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
           pendingAsks,
           askCards: pendingAsks.map(buildPendingAskViewCard),
           concerns: activeStore.listConcerns(false),
+          digest: buildEveningDigest(activeStore),
+          mcpTools: mcp.listTools(),
           llm: {
             provider: config.llmProvider,
             model:
@@ -386,6 +392,22 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, closed ? 200 : 404, { ok: Boolean(closed), concern: closed });
       }
 
+      if (method === "GET" && pathname === "/api/digest") {
+        const dateParam = url.searchParams.get("date") || undefined;
+        const digest = buildEveningDigest(activeStore, dateParam);
+        return sendJson(res, 200, { ok: true, digest });
+      }
+
+      if (method === "GET" && pathname === "/api/mcp/tools") {
+        return sendJson(res, 200, { ok: true, tools: mcp.listTools() });
+      }
+
+      if (method === "POST" && pathname === "/api/mcp") {
+        const body = await readBody(req);
+        const rpcRes = mcp.handleJsonRpc(body);
+        return sendJson(res, 200, rpcRes);
+      }
+
       if (method === "GET" && pathname === "/api/conformance") {
         const report = await runRuntimeConformance();
         return sendJson(res, 200, { ok: true, report });
@@ -412,7 +434,7 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
     }
   });
 
-  return { server, store: activeStore, orchestrator, channels };
+  return { server, store: activeStore, orchestrator, channels, mcp };
 }
 
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
@@ -422,7 +444,7 @@ if (isMain) {
   server.listen(config.port, config.host, async () => {
     await channels.startAll();
     const lans = getLanAddresses();
-    console.log(`\nJarvis Personal Agent v0.4 running (${config.llmProvider}${config.llmProvider === "gemini" ? `:${config.geminiModel}` : ""} mode)`);
+    console.log(`\nJarvis Personal Agent v0.5 running (${config.llmProvider}${config.llmProvider === "gemini" ? `:${config.geminiModel}` : ""} mode)`);
     console.log(`  Local  : http://localhost:${config.port}`);
     for (const ip of lans) {
       console.log(`  iPhone : http://${ip}:${config.port}  (Safari -> Share -> Add to Home Screen)`);

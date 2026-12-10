@@ -30,4 +30,12 @@
 
 ## ADR-008: Standardized Runtime Conformance Suite
 - **Context**: As providers (Gemini 4 Interactions/Decisions API, OpenAI, Anthropic, offline) and channels (PWA, Telegram, Feishu) evolve, safety and silence invariants must never regress.
-- **Decision**: Maintain an executable `npm run conformance` suite testing delta context shrinking, non-blocking approvals, evidence-gated concern closure, silence gating, privacy firewall isolation, and daily diary consolidation.
+- **Decision**: Maintain an executable `npm run conformance` suite testing delta context shrinking, non-blocking approvals, evidence-gated concern closure, silence gating, privacy firewall isolation, daily diary consolidation, MCP taint-tracking, and evening digest aggregation.
+
+## ADR-009: Zero-Dependency MCP JSON-RPC Tool Gateway + Taint-Tracking Sidecar
+- **Context**: Exposing personal context to external coding/research agents without strict read/write separation creates indirect prompt-injection exfiltration risk.
+- **Decision**: Implement a standard JSON-RPC 2.0 MCP endpoint (`POST /api/mcp` for `initialize`, `tools/list`, `tools/call`) with explicit tool risk tiers (`read_only` / `local_write` / `external_write`). Any call flagged `taintedExternalInput: true` is unconditionally Fail-Closed blocked from invoking `external_write` tools, and `work_outbound` scope strips 100% of `life` data.
+
+## ADR-010: Deduplicated Evening Digest for Held-Back Events
+- **Context**: Deferring daytime interruptions without surfacing a clean summary causes users to distrust silent agents ("did it drop something important?").
+- **Decision**: Aggregate daytime `defer_to_digest` traces via `EveningDigestAggregator` (deduplicated by category + title, ranked by `expectedValue`) into one calm evening card (`GET /api/digest` + `/digest` + Mobile PWA), while keeping `suppress_silent` pure noise out of sight except for a single count.

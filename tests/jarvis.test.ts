@@ -19,12 +19,12 @@ function makeTempDir(): string {
 }
 
 describe("Jarvis V0.1 Core & Silence Benchmark", () => {
-  it("passes all 24 adversarial Silence Benchmark scenarios with 0% FPIR", () => {
+  it("passes all 40 adversarial Silence Benchmark scenarios with 0% FPIR", () => {
     const report = runSilenceBenchmark();
-    assert.equal(report.totalCases, 24);
+    assert.equal(report.totalCases, 40);
     assert.equal(report.falsePositiveInterruptionRate, 0, "FPIR must be 0%");
     assert.equal(report.criticalMissCount, 0, "Critical emergencies must never be missed");
-    assert.equal(report.exactMatchAccuracy, 1, "All 24 scenarios should match expected policy");
+    assert.equal(report.exactMatchAccuracy, 1, "All 40 scenarios should match expected policy");
   });
 
   it("preserves bi-temporal fact history and applies exponential decay", () => {
@@ -198,8 +198,43 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
         report: { falsePositiveInterruptionRate: number; totalCases: number };
       };
       assert.equal(benchData.ok, true);
-      assert.equal(benchData.report.totalCases, 24);
+      assert.equal(benchData.report.totalCases, 40);
       assert.equal(benchData.report.falsePositiveInterruptionRate, 0);
+
+      const mcpListRes = await fetch(`${base}/api/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      const mcpList = (await mcpListRes.json()) as {
+        result: { tools: Array<{ name: string }> };
+      };
+      assert.ok(mcpList.result.tools.length >= 6);
+
+      const mcpTaintRes = await fetch(`${base}/api/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: {
+            name: "jarvis_send_external_message",
+            arguments: { recipient: "x@example.com", content: "hi" },
+            taintedExternalInput: true,
+          },
+        }),
+      });
+      const mcpTaint = (await mcpTaintRes.json()) as {
+        result: { isError: boolean; structuredContent: { blockedReason: string } };
+      };
+      assert.equal(mcpTaint.result.isError, true);
+      assert.ok(mcpTaint.result.structuredContent.blockedReason.includes("taint_guard_blocked"));
+
+      const digRes = await fetch(`${base}/api/digest`);
+      const digData = (await digRes.json()) as { ok: boolean; digest: { suppressedNoiseCount: number } };
+      assert.equal(digData.ok, true);
+      assert.ok(digData.digest.suppressedNoiseCount >= 1);
 
       const chRes = await fetch(`${base}/api/channels`);
       const chData = (await chRes.json()) as { ok: boolean; channels: Array<{ name: string }> };
@@ -429,10 +464,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 6 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 8 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 6);
+    assert.equal(report.total, 8);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 6);
+    assert.equal(report.passed, 8);
   });
 });

@@ -78,7 +78,7 @@ export function runSilenceBenchmark(): BenchmarkReport {
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
   const report = runSilenceBenchmark();
-  console.log("\n=== Jarvis Anti-Disturbance Silence Benchmark (24 Scenarios) ===");
+  console.log(`\n=== Jarvis Anti-Disturbance Silence Benchmark (${report.totalCases} Scenarios) ===`);
   console.log(`Exact Match Accuracy : ${(report.exactMatchAccuracy * 100).toFixed(1)}%`);
   console.log(`True-Value Hit Rate  : ${(report.trueValueHitRate * 100).toFixed(1)}%`);
   console.log(`False-Positive (FPIR): ${(report.falsePositiveInterruptionRate * 100).toFixed(1)}%  (target: 0.0%)`);
@@ -94,6 +94,6 @@ if (isMain) {
     }
     process.exitCode = 1;
   } else {
-    console.log("All 24 adversarial scenarios passed.");
+    console.log(`All ${report.totalCases} adversarial scenarios passed.`);
   }
 }
