@@ -105,6 +105,16 @@ export class McpToolRegistry {
         },
       },
       {
+        name: "jarvis_list_jobs",
+        description:
+          "List async Super Agent background jobs with checkpoint progress and independent Actor-Verifier evidence status.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {},
+        },
+      },
+      {
         name: "jarvis_evaluate_interruption",
         description:
           "Ask Jarvis's Anti-Disturbance Engine whether an external agent is allowed to interrupt the user right now.",
@@ -218,6 +228,10 @@ export class McpToolRegistry {
       }
       case "jarvis_get_weekly_review": {
         data = buildWeeklyReview(this.store);
+        break;
+      }
+      case "jarvis_list_jobs": {
+        data = { jobs: this.store.listBackgroundJobs(20) };
         break;
       }
       case "jarvis_evaluate_interruption": {

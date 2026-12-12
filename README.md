@@ -67,6 +67,7 @@ iPhone 专注模式自动上报配置详见：[ios/JarvisBridge/SHORTCUTS_SETUP.
 
 ## 四、目录结构与每日开发日志
 
+- `src/jobs/backgroundRunner.ts` — Super Agent 异步重任务状态机（SQLite 步进 Checkpointing 断点续传 + 非阻塞手机审批挂起 + 独立 `Actor-Verifier` 强证据防假交付）
 - `src/llm/finopsRouter.ts` — FinOps 三级模型级联路由（L0 确定性 / L1 轻量快模型 / L2 旗舰模型）+ 80%/100% 预算自动降级 + 死循环与连续报错熔断器
 - `src/balance/weeklyReview.ts` — 近 7 日生活×工作平衡、防打扰战绩与 FinOps 账单周度复盘
 - `Dockerfile` / `render.yaml` — 零依赖 Node 22 一键 24×7 云端托管模板

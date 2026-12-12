@@ -262,6 +262,36 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       assert.equal(finData.ok, true);
       assert.ok(finData.dailyTokenBudget >= 1000);
 
+      // V0.7 Async BackgroundJob suspend -> resolve PendingAsk -> auto-resume & independent verify
+      const jobCreateRes = await fetch(`${base}/api/jobs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: "整理季度架构评审并发送邮件",
+          includeExternalStep: true,
+        }),
+      });
+      const jobCreate = (await jobCreateRes.json()) as {
+        ok: boolean;
+        job: { id: string; status: string; pendingAskId: string };
+      };
+      assert.equal(jobCreate.ok, true);
+      assert.equal(jobCreate.job.status, "suspended_approval");
+      assert.ok(jobCreate.job.pendingAskId);
+
+      const askResolveRes = await fetch(`${base}/api/asks/${jobCreate.job.pendingAskId}/resolve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ selectedOptionId: "approve" }),
+      });
+      const askResolve = (await askResolveRes.json()) as {
+        ok: boolean;
+        resumedJob: { status: string; verificationReport: { verified: boolean } };
+      };
+      assert.equal(askResolve.ok, true);
+      assert.equal(askResolve.resumedJob.status, "completed_verified");
+      assert.equal(askResolve.resumedJob.verificationReport.verified, true);
+
       const chRes = await fetch(`${base}/api/channels`);
       const chData = (await chRes.json()) as { ok: boolean; channels: Array<{ name: string }> };
       assert.equal(chData.ok, true);
@@ -490,10 +520,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 10 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 12 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 10);
+    assert.equal(report.total, 12);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 10);
+    assert.equal(report.passed, 12);
   });
 });

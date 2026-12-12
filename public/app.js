@@ -12,6 +12,7 @@ const state = {
   concerns: [],
   digest: null,
   weekly: null,
+  jobs: [],
   llm: null,
   bench: null,
 };
@@ -45,6 +46,7 @@ async function refreshState() {
   state.concerns = data.concerns || [];
   state.digest = data.digest || null;
   state.weekly = data.weekly || null;
+  state.jobs = data.jobs || [];
   state.llm = data.llm;
 
   $("#modeSelect").value = state.context.mode;
@@ -126,6 +128,39 @@ function renderBalance() {
         await refreshState();
       });
     });
+  }
+
+  const jobList = $("#jobList");
+  if (jobList) {
+    if (state.jobs.length === 0) {
+      jobList.innerHTML = `<div class="card muted">暂无后台重任务。在对话里说「后台跑：整理竞品调研并准备外发邮件」即可体验断点挂起与独立验收。</div>`;
+    } else {
+      jobList.innerHTML = state.jobs
+        .slice(0, 6)
+        .map((j) => {
+          const badge =
+            j.status === "completed_verified"
+              ? "notify"
+              : j.status === "suspended_approval"
+                ? "defer_to_digest"
+                : "suppress_silent";
+          return `
+            <div class="card">
+              <div class="card-header">
+                <strong>${escapeHtml(j.title)}</strong>
+                <span class="badge ${badge}">${escapeHtml(j.status)}</span>
+              </div>
+              <div class="muted mono">checkpoint ${j.currentStepIndex}/${j.steps.length} · ${escapeHtml(j.id)}</div>
+              ${
+                j.verificationReport
+                  ? `<div class="muted" style="margin-top:4px;">Verifier: ${j.verificationReport.verified ? "✅ 强证据通过" : "❌ 存在未核实项"} (${j.verificationReport.checkedEvidence.length} 项证据)</div>`
+                  : ""
+              }
+            </div>
+          `;
+        })
+        .join("");
+    }
   }
 }
 

@@ -263,6 +263,47 @@ export interface WeeklyReviewReport {
   markdown: string;
 }
 
+export type BackgroundJobStatus =
+  | "queued"
+  | "running"
+  | "suspended_approval"
+  | "completed_verified"
+  | "failed_verification"
+  | "cancelled";
+
+export interface JobStep {
+  id: string;
+  label: string;
+  kind: "read_only" | "local_write" | "external_write";
+  status: "pending" | "done" | "waiting_approval" | "failed";
+  runCount: number;
+  artifactPath?: string;
+  receipt?: string;
+  completedAt?: string;
+}
+
+export interface JobVerificationReport {
+  verified: boolean;
+  checkedEvidence: string[];
+  notVerified: string[];
+  verifiedAt: string;
+}
+
+export interface BackgroundJob {
+  id: string;
+  domain: LifeWorkDomain;
+  title: string;
+  goal: string;
+  doneWhen: string;
+  status: BackgroundJobStatus;
+  currentStepIndex: number;
+  steps: JobStep[];
+  pendingAskId: string | null;
+  verificationReport: JobVerificationReport | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ContextDeltaSnapshot {
   timestamp: string;
   isFull: boolean;

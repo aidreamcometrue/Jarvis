@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type {
+  BackgroundJob,
   ChatMessage,
   CommitmentItem,
   CommitmentStatus,
@@ -25,6 +26,7 @@ export class JarvisStore {
     this.dataDir = dataDir;
     mkdirSync(dataDir, { recursive: true });
     mkdirSync(path.join(dataDir, "memory", "diary"), { recursive: true });
+    mkdirSync(path.join(dataDir, "jobs"), { recursive: true });
     const dbPath = dbFileName === ":memory:" ? ":memory:" : path.join(dataDir, dbFileName);
     this.db = new DatabaseSync(dbPath);
     this.initSchema();
@@ -178,6 +180,22 @@ export class JarvisStore {
         downgraded_from TEXT,
         circuit_broken INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL
+      );
+
+      -- Super Agent async background jobs with checkpointing & Actor-Verifier (V0.7)
+      CREATE TABLE IF NOT EXISTS background_jobs (
+        id TEXT PRIMARY KEY,
+        domain TEXT NOT NULL,
+        title TEXT NOT NULL,
+        goal TEXT NOT NULL,
+        done_when TEXT NOT NULL,
+        status TEXT NOT NULL,
+        current_step_index INTEGER NOT NULL,
+        steps_json TEXT NOT NULL,
+        pending_ask_id TEXT,
+        verification_json TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       );
     `);
   }
@@ -925,6 +943,65 @@ export class JarvisStore {
       feedback: r.feedback ? (r.feedback as FeedbackSignal) : undefined,
       latencyMs: Number(r.latency_ms),
       createdAt: String(r.created_at),
+    }));
+  }
+
+  public saveBackgroundJob(job: BackgroundJob): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO background_jobs
+         (id, domain, title, goal, done_when, status, current_step_index,
+          steps_json, pending_ask_id, verification_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        job.id,
+        job.domain,
+        job.title,
+        job.goal,
+        job.doneWhen,
+        job.status,
+        job.currentStepIndex,
+        JSON.stringify(job.steps),
+        job.pendingAskId,
+        job.verificationReport ? JSON.stringify(job.verificationReport) : null,
+        job.createdAt,
+        job.updatedAt
+      );
+  }
+
+  public getBackgroundJob(idOrPrefix: string): BackgroundJob | null {
+    return (
+      this.listBackgroundJobs().find(
+        (j) => j.id === idOrPrefix || j.id.startsWith(idOrPrefix)
+      ) ?? null
+    );
+  }
+
+  public getBackgroundJobByAskId(askId: string): BackgroundJob | null {
+    return this.listBackgroundJobs().find((j) => j.pendingAskId === askId) ?? null;
+  }
+
+  public listBackgroundJobs(limit = 30): BackgroundJob[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM background_jobs ORDER BY updated_at DESC LIMIT ?`)
+      .all(limit) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      domain: r.domain as BackgroundJob["domain"],
+      title: String(r.title),
+      goal: String(r.goal),
+      doneWhen: String(r.done_when),
+      status: r.status as BackgroundJob["status"],
+      currentStepIndex: Number(r.current_step_index),
+      steps: JSON.parse(String(r.steps_json)),
+      pendingAskId: r.pending_ask_id ? String(r.pending_ask_id) : null,
+      verificationReport: r.verification_json
+        ? JSON.parse(String(r.verification_json))
+        : null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
     }));
   }
 }

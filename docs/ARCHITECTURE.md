@@ -47,3 +47,11 @@
 ## ADR-012: Mobile-First SSE Streaming & Zero-Build Container Deployment
 - **Context**: Waiting for complete responses feels sluggish on mobile 5G, and running only on a laptop disconnects when the lid closes.
 - **Decision**: Expose `POST /api/chat/stream` (`text/event-stream`) backed by Gemini Interactions API `stream: true` (`step.delta`) and ship a zero-`npm-install` Node 22 `Dockerfile` + `render.yaml` for 1-click 24×7 cloud hosting.
+
+## ADR-013: Light Personal Agent + On-Demand Checkpointed Super Agent Jobs
+- **Context**: Heavy multi-step tasks should not slow down or block the everyday lightweight Personal Agent loop, nor lose progress when waiting for human approval on mobile.
+- **Decision**: Persist heavy tasks as SQLite-backed `background_jobs` with step-by-step Checkpointing (`currentStepIndex`). Any `external_write` step suspends cleanly (`suspended_approval`), links a non-blocking `pending_asks` mobile card, and resumes from the exact next step upon approval without re-executing completed steps (`runCount === 1`).
+
+## ADR-014: Independent Actor-Verifier Separation (Anti-Fake-Completion)
+- **Context**: LLMs frequently claim "Done!" even when an output file is missing, empty, or lacks a concrete execution receipt.
+- **Decision**: Separate step execution (`BackgroundJobRunner`) from completion verification (`verifyJobEvidence`). Verifier inspects actual disk artifact existence/size and rejects placeholder receipts (`"ok"`, `"done"`), explicitly recording gaps in `notVerified` and setting `failed_verification` instead of faking success.

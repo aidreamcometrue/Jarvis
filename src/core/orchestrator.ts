@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { LifeWorkBalanceEngine } from "../balance/lifeWorkEngine.ts";
 import type { JarvisConfig } from "../config.ts";
+import { BackgroundJobRunner } from "../jobs/backgroundRunner.ts";
 import { FinOpsRouter } from "../llm/finopsRouter.ts";
 import { LLMProvider } from "../llm/provider.ts";
 import { DiaryMemoryEngine } from "../memory/diaryMemory.ts";
@@ -38,6 +39,7 @@ export class JarvisOrchestrator {
   private readonly store: JarvisStore;
   private readonly memory: DiaryMemoryEngine;
   private readonly balance: LifeWorkBalanceEngine;
+  private readonly jobs: BackgroundJobRunner;
   private readonly antiDisturbance: AntiDisturbanceEngine;
   private readonly llm: LLMProvider;
   private readonly finops: FinOpsRouter;
@@ -49,10 +51,15 @@ export class JarvisOrchestrator {
     this.store = store;
     this.memory = new DiaryMemoryEngine(store);
     this.balance = new LifeWorkBalanceEngine(store);
+    this.jobs = new BackgroundJobRunner(store);
     this.antiDisturbance = new AntiDisturbanceEngine(config);
     this.llm = new LLMProvider(config);
     this.finops = new FinOpsRouter(config, store);
     this.snapshotter = new ContextSnapshotter();
+  }
+
+  public getJobRunner(): BackgroundJobRunner {
+    return this.jobs;
   }
 
   public getFinOpsRouter(): FinOpsRouter {
@@ -324,6 +331,25 @@ export class JarvisOrchestrator {
     const balanceResult = this.tryHandleBalanceIntent(text);
     if (balanceResult) {
       return { workerResult: balanceResult };
+    }
+
+    // 2.5 BackgroundJob Worker: async heavy multi-step Super Agent delegation with checkpointing
+    if (/^(?:后台跑|后台执行|异步执行|深度调研|重任务)[：:\s]+(.+)$/i.test(text)) {
+      const m = text.match(/^(?:后台跑|后台执行|异步执行|深度调研|重任务)[：:\s]+(.+)$/i);
+      const title = m ? m[1].trim() : text;
+      const { job, pendingAsk } = this.jobs.createAndRun({ title });
+      const summary =
+        job.status === "suspended_approval"
+          ? `已拉起异步重任务（${job.id}）并完成前 ${job.currentStepIndex}/${job.steps.length} 步本地产物落盘；当前停在外部写步骤断点，已发非阻塞确认卡（${pendingAsk?.id}），你点选批准后将从断点续跑并走独立 Verifier 验收。`
+          : `异步重任务（${job.id}）已完成全部 ${job.steps.length} 步并通过独立 Actor-Verifier 强证据验收（状态：${job.status}）。`;
+      return {
+        pendingAsk,
+        workerResult: {
+          worker: "TaskPlanner",
+          summary,
+          requiresApproval: job.status === "suspended_approval",
+        },
+      };
     }
 
     // 3. BriefingSynth Worker: Persona-style watch concern ("帮我盯着..." / "关注一下...")

@@ -51,6 +51,8 @@ export async function handleChannelInput(
         "/focus — 只看当下最该推进的 1 件高杠杆事（不堆清单）",
         "/add <work|life> [P0|P1|P2] <标题> — 快速记录工作或生活承诺",
         "/done <id前缀> — 标记承诺完成",
+        "/job <重任务标题> — 异步拉起带断点续传与独立验收的后台重任务",
+        "/jobs — 查看后台重任务断点进度与 Verifier 证据状态",
         "/checkin sleep=7.5 work=8 meetings=2 workout=yes — 同步今日体征",
         "/status — 查看当前状态、今日打扰预算与类别惩罚权重",
         "/diary — 立即生成并阅读今日 Persona 日记",
@@ -144,6 +146,35 @@ export async function handleChannelInput(
     const snap = orchestrator.getBalanceEngine().computeBalanceSnapshot();
     return {
       replyText: `体征已更新。\n状态：${snap.headline}\n建议：${snap.guidance}`,
+    };
+  }
+
+  if (trimmed === "/jobs") {
+    const list = store.listBackgroundJobs(8);
+    if (list.length === 0) {
+      return { replyText: "当前无后台重任务（可用 /job <标题> 异步拉起）。" };
+    }
+    return {
+      replyText:
+        "后台重任务（Checkpointing & Actor-Verifier）：\n" +
+        list
+          .map(
+            (j) =>
+              `- [${j.status}] ${j.title} (${j.currentStepIndex}/${j.steps.length} 步 · ${j.id})`
+          )
+          .join("\n"),
+    };
+  }
+
+  if (trimmed.startsWith("/job ")) {
+    const title = trimmed.slice(5).trim();
+    if (!title) return { replyText: "用法：/job <重任务标题>" };
+    const { job, pendingAsk } = orchestrator.getJobRunner().createAndRun({ title });
+    return {
+      replyText:
+        job.status === "suspended_approval"
+          ? `后台重任务 ${job.id} 已落盘前 ${job.currentStepIndex}/${job.steps.length} 步，停在外部写断点（待拍板卡 ${pendingAsk?.id}），批准后自动断点续跑。`
+          : `后台重任务 ${job.id} 已完成并通过独立 Verifier 核验（${job.status}）。`,
     };
   }
 

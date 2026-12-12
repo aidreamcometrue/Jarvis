@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import { loadConfig } from "../config.ts";
 import { JarvisOrchestrator } from "../core/orchestrator.ts";
+import { verifyJobEvidence } from "../jobs/backgroundRunner.ts";
 import { FinOpsRouter } from "../llm/finopsRouter.ts";
 import { McpToolRegistry } from "../mcp/registry.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
@@ -276,6 +277,54 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       name: "Mobile SSE Streaming & 7-Day Weekly Balance Review",
       pass: c10Pass,
       detail: `chunks=${streamedChunks}, deferred7d=${weekly.totalDeferred}, tokens7d=${weekly.totalTokens7d}`,
+    });
+
+    // C11: Super Agent Checkpointed BackgroundJob suspends on external_write & resumes without re-running completed steps
+    const { job: suspendedJob, pendingAsk: jobAsk } = orch.getJobRunner().createAndRun({
+      title: "深度竞调并准备外发邮件",
+      includeExternalStep: true,
+    });
+    const resumed = orch.getJobRunner().resumeFromApproval(suspendedJob.id, "approve").job;
+    const c11Pass =
+      suspendedJob.status === "suspended_approval" &&
+      Boolean(jobAsk?.id) &&
+      suspendedJob.currentStepIndex === 2 &&
+      resumed.status === "completed_verified" &&
+      resumed.steps.every((s) => s.runCount === 1) &&
+      Boolean(resumed.verificationReport?.verified);
+    checks.push({
+      id: "C11",
+      name: "BackgroundJob Checkpointing & Zero-Replay Resume with Verifier",
+      pass: c11Pass,
+      detail: `suspendedAt=${suspendedJob.currentStepIndex}, final=${resumed.status}, runCounts=${resumed.steps.map((s) => s.runCount).join("/")}`,
+    });
+
+    // C12: Independent Actor-Verifier rejects fake completion (missing artifact / placeholder receipt)
+    const fakeJob = {
+      ...resumed,
+      id: "job_fake_test",
+      steps: [
+        {
+          id: "s1",
+          label: "伪造完成步骤",
+          kind: "local_write" as const,
+          status: "done" as const,
+          runCount: 1,
+          artifactPath: path.join(tmp, "jobs", "does_not_exist.md"),
+          receipt: "ok",
+        },
+      ],
+    };
+    const fakeVerdict = verifyJobEvidence(fakeJob);
+    const c12Pass =
+      !fakeVerdict.verified &&
+      fakeVerdict.notVerified.some((m) => m.includes("missing on disk")) &&
+      fakeVerdict.notVerified.some((m) => m.includes("missing concrete verifiable receipt"));
+    checks.push({
+      id: "C12",
+      name: "Independent Actor-Verifier Rejects Fake Completion",
+      pass: c12Pass,
+      detail: `verified=${fakeVerdict.verified}, gaps=${fakeVerdict.notVerified.length}`,
     });
 
     store.close();

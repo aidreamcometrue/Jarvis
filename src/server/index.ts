@@ -122,7 +122,7 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, {
           ok: true,
           service: "jarvis-personal-agent",
-          version: "0.6.0",
+          version: "0.7.0",
           llmProvider: config.llmProvider,
           llmModel:
             config.llmProvider === "gemini"
@@ -164,6 +164,7 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
           concerns: activeStore.listConcerns(false),
           digest: buildEveningDigest(activeStore),
           weekly: buildWeeklyReview(activeStore),
+          jobs: activeStore.listBackgroundJobs(15),
           mcpTools: mcp.listTools(),
           llm: {
             provider: config.llmProvider,
@@ -401,7 +402,52 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         const selectedOptionId = String(body.selectedOptionId || "dismiss");
         const note = typeof body.note === "string" ? body.note : undefined;
         const resolved = activeStore.resolvePendingAsk(askId, selectedOptionId, note);
-        return sendJson(res, resolved ? 200 : 404, { ok: Boolean(resolved), ask: resolved });
+        let resumedJob = null;
+        if (resolved) {
+          const linked = activeStore.getBackgroundJobByAskId(resolved.id);
+          if (linked) {
+            const dec =
+              selectedOptionId === "approve" || selectedOptionId === "draft_only"
+                ? selectedOptionId
+                : "reject";
+            resumedJob = orchestrator.getJobRunner().resumeFromApproval(linked.id, dec).job;
+          }
+        }
+        return sendJson(res, resolved ? 200 : 404, {
+          ok: Boolean(resolved),
+          ask: resolved,
+          resumedJob,
+        });
+      }
+
+      if (method === "GET" && pathname === "/api/jobs") {
+        return sendJson(res, 200, { ok: true, jobs: activeStore.listBackgroundJobs(30) });
+      }
+
+      if (method === "POST" && pathname === "/api/jobs") {
+        const body = await readBody(req);
+        const title = String(body.title || "").trim();
+        if (!title) {
+          return sendJson(res, 400, { ok: false, error: "title is required" });
+        }
+        const out = orchestrator.getJobRunner().createAndRun({
+          title,
+          goal: typeof body.goal === "string" ? body.goal : undefined,
+          domain: body.domain === "life" ? "life" : "work",
+          doneWhen: typeof body.doneWhen === "string" ? body.doneWhen : undefined,
+          includeExternalStep:
+            typeof body.includeExternalStep === "boolean" ? body.includeExternalStep : undefined,
+        });
+        return sendJson(res, 200, { ok: true, ...out });
+      }
+
+      if (method === "POST" && pathname.startsWith("/api/jobs/") && pathname.endsWith("/resume")) {
+        const jobId = pathname.slice("/api/jobs/".length, -"/resume".length);
+        const body = await readBody(req);
+        const decision =
+          body.decision === "approve" || body.decision === "draft_only" ? body.decision : "reject";
+        const out = orchestrator.getJobRunner().resumeFromApproval(jobId, decision);
+        return sendJson(res, 200, { ok: true, ...out });
       }
 
       if (method === "POST" && pathname.startsWith("/api/concerns/") && pathname.endsWith("/close")) {
@@ -479,7 +525,7 @@ if (isMain) {
   server.listen(config.port, config.host, async () => {
     await channels.startAll();
     const lans = getLanAddresses();
-    console.log(`\nJarvis Personal Agent v0.6 running (${config.llmProvider}${config.llmProvider === "gemini" ? `:${config.geminiModel}` : ""} mode)`);
+    console.log(`\nJarvis Personal Agent v0.7 running (${config.llmProvider}${config.llmProvider === "gemini" ? `:${config.geminiModel}` : ""} mode)`);
     console.log(`  Local  : http://localhost:${config.port}`);
     for (const ip of lans) {
       console.log(`  iPhone : http://${ip}:${config.port}  (Safari -> Share -> Add to Home Screen)`);
