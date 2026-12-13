@@ -292,6 +292,36 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       assert.equal(askResolve.resumedJob.status, "completed_verified");
       assert.equal(askResolve.resumedJob.verificationReport.verified, true);
 
+      // V0.8 Subtraction Curator audit + Verified Procedural Skill Crystallization
+      const subRes = await fetch(`${base}/api/subtraction/audit`);
+      const subData = (await subRes.json()) as {
+        ok: boolean;
+        report: { totalBloatItems: number; viewCard: { fallback: string } };
+      };
+      assert.equal(subData.ok, true);
+      assert.ok(typeof subData.report.totalBloatItems === "number");
+      assert.ok(subData.report.viewCard.fallback.length > 0);
+
+      const crysRes = await fetch(`${base}/api/skills/crystallize`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jobId: jobCreate.job.id }),
+      });
+      const crysData = (await crysRes.json()) as {
+        ok: boolean;
+        skill: { id: string; slug: string; sourceJobId: string };
+      };
+      assert.equal(crysData.ok, true);
+      assert.equal(crysData.skill.sourceJobId, jobCreate.job.id);
+
+      const skillsRes = await fetch(`${base}/api/skills`);
+      const skillsData = (await skillsRes.json()) as {
+        ok: boolean;
+        skills: Array<{ id: string }>;
+      };
+      assert.equal(skillsData.ok, true);
+      assert.ok(skillsData.skills.some((s) => s.id === crysData.skill.id));
+
       const chRes = await fetch(`${base}/api/channels`);
       const chData = (await chRes.json()) as { ok: boolean; channels: Array<{ name: string }> };
       assert.equal(chData.ok, true);
@@ -520,10 +550,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 12 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 14 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 12);
+    assert.equal(report.total, 14);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 12);
+    assert.equal(report.passed, 14);
   });
 });

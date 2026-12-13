@@ -53,6 +53,8 @@ export async function handleChannelInput(
         "/done <id前缀> — 标记承诺完成",
         "/job <重任务标题> — 异步拉起带断点续传与独立验收的后台重任务",
         "/jobs — 查看后台重任务断点进度与 Verifier 证据状态",
+        "/prune — 减法体检：识别过期记忆、僵尸待办与高频静音规则（不删红线边界）",
+        "/skills — 查看已从验收通过重任务沉淀的复用 Skill",
         "/checkin sleep=7.5 work=8 meetings=2 workout=yes — 同步今日体征",
         "/status — 查看当前状态、今日打扰预算与类别惩罚权重",
         "/diary — 立即生成并阅读今日 Persona 日记",
@@ -230,6 +232,25 @@ export async function handleChannelInput(
   if (trimmed === "/weekly") {
     const weekly = buildWeeklyReview(store);
     return { replyText: weekly.viewCard.fallback };
+  }
+
+  if (trimmed === "/prune") {
+    const report = orchestrator.getSubtractionCurator().audit();
+    return { replyText: report.viewCard.fallback };
+  }
+
+  if (trimmed === "/skills") {
+    const list = store.listCrystallizedSkills(10);
+    if (list.length === 0) {
+      return { replyText: "当前暂无已沉淀的复用 Skill（重任务通过 Verifier 验收后可一键沉淀）。" };
+    }
+    return {
+      replyText:
+        `已沉淀复用 Skill（${list.length} 项）：\n` +
+        list
+          .map((s) => `- [${s.domain}] ${s.title} (${s.slug} · 来源 ${s.sourceJobId})`)
+          .join("\n"),
+    };
   }
 
   if (trimmed === "/concerns") {

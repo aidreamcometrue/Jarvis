@@ -23,7 +23,7 @@ Jarvis 是一个面向手机端日常使用的个人智能体框架。它不追�
 1. **Single Front-Door Persona（单一主对话人格 + 隐形后台 Worker）**
    - 真实使用多 Agent 几天后，用户很快会产生管理疲劳，只想和一个安静可靠的数字人对话。
    - Jarvis 对外保持单一对话入口，后台按意图静默路由给 `FocusGuard`、`MemoryCurator`、`BriefingSynth`、`TaskPlanner`（涉及支付/发信/删除等外部写操作强制触发 Fail-Closed 人工审批）。
-2. **商业化效用模型改造的防打扰引擎 + 24 场景 Silence Benchmark**
+2. **商业化效用模型改造的防打扰引擎 + 40 场景 Silence Benchmark**
    - 将商业化广告中的**预期价值 × 负反馈折损**建模迁移至个人主动触达：
      ```text
      NetUtility = P(helpful) * (0.55 * Value + 0.45 * Urgency)
@@ -33,7 +33,7 @@ Jarvis 是一个面向手机端日常使用的个人智能体框架。它不追�
                 - QuietHourPenalty
      ```
    - 手机端对每条主动卡片点 **「有帮助 / 少推此类 / 静音该类」**，实时写回 SQLite Trace 并动态提高该类惩罚权重。
-   - 内置 `npm run bench` 24 场景离线对抗评测（驾驶/健身/约会/深夜/预算耗尽/连续拒收退避/紧急航班穿透等），量化 **误打扰率（FPIR）**、**沉默准确率**、**高价值命中率** 与 **P95 延迟**。
+   - 内置 `npm run bench` 40 场景离线对抗评测（驾驶/健身/约会/深夜/预算耗尽/连续拒收退避/紧急航班穿透等），量化 **误打扰率（FPIR）**、**沉默准确率**、**高价值命中率** 与 **P95 延迟**。
 3. **Persona 每日日记 + 双时间轴指数衰减画像**
    - 一键（或每晚）把当日互动、替你拦下的打扰和负反馈压缩成一篇可读、可审阅的 **Persona 日记**（`data/memory/diary/YYYY-MM-DD.md`）。
    - 用户画像事实采用 `valid_from / valid_until` 非破坏性版本记录 + 指数半衰期衰减，并实时镜像到 `data/memory/user.md`，100% 透明可删改。
@@ -52,7 +52,7 @@ Jarvis 是一个面向手机端日常使用的个人智能体框架。它不追�
 # 1. 启动服务（不配任何 API Key 也可在离线模式完整体验全部防打扰、日记与评测功能）
 npm start
 
-# 2. 运行 24 场景防打扰 Silence Benchmark
+# 2. 运行 40 场景防打扰 Silence Benchmark
 npm run bench
 
 # 3. 运行全部单元测试与端到端 API 测试
@@ -67,6 +67,8 @@ iPhone 专注模式自动上报配置详见：[ios/JarvisBridge/SHORTCUTS_SETUP.
 
 ## 四、目录结构与每日开发日志
 
+- `src/memory/subtractionCurator.ts` — 减法整理器（V0.8 独家特性：扫描过期记忆、僵尸待办与高频静音规则，强保护红线边界，一键可逆归档防臃肿）
+- `src/skills/crystallizer.ts` — 验收入库 Skill 沉淀器（Fail-Closed 防污染门控：仅 `completed_verified` 重任务可幂等沉淀为 `data/skills/*.md`）
 - `src/jobs/backgroundRunner.ts` — Super Agent 异步重任务状态机（SQLite 步进 Checkpointing 断点续传 + 非阻塞手机审批挂起 + 独立 `Actor-Verifier` 强证据防假交付）
 - `src/llm/finopsRouter.ts` — FinOps 三级模型级联路由（L0 确定性 / L1 轻量快模型 / L2 旗舰模型）+ 80%/100% 预算自动降级 + 死循环与连续报错熔断器
 - `src/balance/weeklyReview.ts` — 近 7 日生活×工作平衡、防打扰战绩与 FinOps 账单周度复盘
@@ -79,8 +81,8 @@ iPhone 专注模式自动上报配置详见：[ios/JarvisBridge/SHORTCUTS_SETUP.
 - `src/proactive/antiDisturbance.ts` — 防打扰效用评分门控与硬保护规则
 - `src/memory/diaryMemory.ts` — 双时间轴指数衰减画像与 Persona 日记引擎
 - `src/core/orchestrator.ts` — Single Front-Door Persona 编排与隐形 Worker 路由
-- `src/eval/` — 24 场景黄金评测集与离线回放 Benchmark
-- `public/` — Mobile-First iPhone PWA（对话 / 日记画像 / Trace 评测三 Tab）
+- `src/eval/` — 40 场景黄金评测集与离线回放 Benchmark
+- `public/` — Mobile-First iPhone PWA（对话 / 平衡推进 / 日记画像 / Trace 评测四 Tab）
 - `ios/JarvisBridge/` — Swift 6 iOS 设备上下文桥接包与快捷指令配置指南
 - `docs/ARCHITECTURE.md` — 架构决策记录（ADR）
 - `docs/devlogs/` — 每日迭代开发日志（含真实踩坑点与解决办法）

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -325,6 +325,108 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       name: "Independent Actor-Verifier Rejects Fake Completion",
       pass: c12Pass,
       detail: `verified=${fakeVerdict.verified}, gaps=${fakeVerdict.notVerified.length}`,
+    });
+
+    // C13: Subtraction Curator detects stale facts & zombie commitments, protects boundaries, archives reversibly
+    const old180d = new Date(Date.now() - 180 * 24 * 3600 * 1000).toISOString();
+    const old365d = new Date(Date.now() - 365 * 24 * 3600 * 1000).toISOString();
+    const old20d = new Date(Date.now() - 20 * 24 * 3600 * 1000).toISOString();
+
+    const staleFact = orch.getMemoryEngine().recordFact({
+      factKey: "old_coffee_shop",
+      factValue: "老街手冲店",
+      category: "preference",
+      baseWeight: 0.8,
+      halfLifeDays: 15,
+      validFrom: old180d,
+    });
+    const boundaryFact = orch.getMemoryEngine().recordFact({
+      factKey: "night_quiet_boundary",
+      factValue: "22:30 后严禁推送非紧急消息",
+      category: "boundary",
+      baseWeight: 1.0,
+      halfLifeDays: 15,
+      validFrom: old365d,
+    });
+    store.saveCommitment({
+      id: "cmt_zombie_test",
+      domain: "work",
+      title: "拖了三周的旧文档整理",
+      doneWhen: "文档归档",
+      priority: "P2",
+      status: "open",
+      dueDate: null,
+      nextMicroStep: "打开旧文档",
+      nudgeCountToday: 0,
+      lastNudgedAt: null,
+      createdAt: old20d,
+      updatedAt: old20d,
+    });
+
+    const subAudit = orch.getSubtractionCurator().audit();
+    const flaggedStale = subAudit.candidates.some(
+      (c) => c.kind === "stale_fact" && c.targetId === staleFact.id
+    );
+    const flaggedZombie = subAudit.candidates.some(
+      (c) => c.kind === "zombie_commitment" && c.targetId === "cmt_zombie_test"
+    );
+    const boundaryTouched = subAudit.candidates.some((c) => c.targetId === boundaryFact.id);
+    const appliedSub = orch.getSubtractionCurator().applyProposal();
+    const afterSubAudit = orch.getSubtractionCurator().audit();
+    const staleHistory = store.getAllFactHistory("old_coffee_shop");
+    const boundaryStillActive = store
+      .getActiveFacts()
+      .some((f) => f.id === boundaryFact.id && f.validUntil === null);
+    const zombieAfter = store.listCommitments().find((c) => c.id === "cmt_zombie_test");
+
+    const c13Pass =
+      flaggedStale &&
+      flaggedZombie &&
+      !boundaryTouched &&
+      subAudit.protectedBoundariesCount >= 1 &&
+      appliedSub.archivedFacts >= 1 &&
+      appliedSub.deferredCommitments >= 1 &&
+      afterSubAudit.totalBloatItems === 0 &&
+      staleHistory.length === 1 &&
+      staleHistory[0].validUntil !== null &&
+      boundaryStillActive &&
+      zombieAfter?.status === "deferred";
+    checks.push({
+      id: "C13",
+      name: "Subtraction Curator Reversible Pruning & Boundary Immunity",
+      pass: c13Pass,
+      detail: `flagged=${subAudit.totalBloatItems}->${afterSubAudit.totalBloatItems}, protectedBoundaries=${subAudit.protectedBoundariesCount}, archived=${appliedSub.archivedFacts}, deferred=${appliedSub.deferredCommitments}`,
+    });
+
+    // C14: Procedural Skill Crystallizer Fail-Closed anti-pollution gate & idempotency
+    const { job: unverifiedJob } = orch.getJobRunner().createAndRun({
+      title: "未通过验收的挂起草稿任务",
+      includeExternalStep: true,
+    });
+    let rejectedUnverified = false;
+    try {
+      orch.getSkillCrystallizer().crystallize(unverifiedJob);
+    } catch (err) {
+      rejectedUnverified =
+        err instanceof Error && err.message.includes("Anti-pollution gate rejected");
+    }
+    const crystallized = orch.getSkillCrystallizer().crystallizeFromJob(resumed.id);
+    const reCrystallized = orch.getSkillCrystallizer().crystallizeFromJob(resumed.id);
+    const skillMdExists = existsSync(crystallized.markdownPath);
+    const skillMdContent = skillMdExists ? readFileSync(crystallized.markdownPath, "utf8") : "";
+    const persistedSkills = store.listCrystallizedSkills();
+    const c14Pass =
+      rejectedUnverified &&
+      skillMdExists &&
+      skillMdContent.includes(resumed.title) &&
+      reCrystallized.id === crystallized.id &&
+      persistedSkills.length === 1 &&
+      persistedSkills.some((s) => s.id === crystallized.id && s.sourceJobId === resumed.id);
+    checks.push({
+      id: "C14",
+      name: "Skill Crystallizer Anti-Pollution Gate & Idempotent Persistence",
+      pass: c14Pass,
+      detail: `rejectedUnverified=${rejectedUnverified}, idempotent=${reCrystallized.id === crystallized.id}, slug=${crystallized.slug}, saved=${persistedSkills.length}`,
     });
 
     store.close();

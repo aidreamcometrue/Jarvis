@@ -6,6 +6,7 @@ import type {
   ChatMessage,
   CommitmentItem,
   CommitmentStatus,
+  CrystallizedSkill,
   DailyTelemetry,
   DeviceContextSnapshot,
   DiaryEntry,
@@ -27,6 +28,7 @@ export class JarvisStore {
     mkdirSync(dataDir, { recursive: true });
     mkdirSync(path.join(dataDir, "memory", "diary"), { recursive: true });
     mkdirSync(path.join(dataDir, "jobs"), { recursive: true });
+    mkdirSync(path.join(dataDir, "skills"), { recursive: true });
     const dbPath = dbFileName === ":memory:" ? ":memory:" : path.join(dataDir, dbFileName);
     this.db = new DatabaseSync(dbPath);
     this.initSchema();
@@ -196,6 +198,19 @@ export class JarvisStore {
         verification_json TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
+      );
+
+      -- Hermes-inspired crystallized procedural skills from verified trajectories (V0.8)
+      CREATE TABLE IF NOT EXISTS crystallized_skills (
+        id TEXT PRIMARY KEY,
+        slug TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        domain TEXT NOT NULL,
+        source_job_id TEXT NOT NULL,
+        steps_json TEXT NOT NULL,
+        reuse_count INTEGER NOT NULL DEFAULT 0,
+        markdown_path TEXT NOT NULL,
+        created_at TEXT NOT NULL
       );
     `);
   }
@@ -533,6 +548,19 @@ export class JarvisStore {
       };
     }
     return out;
+  }
+
+  public lockCategoryPermanentMute(category: ProactiveCategory): boolean {
+    const cur = this.getCategoryPenalty(category);
+    if (cur.penalty >= 0.95) return false;
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO category_penalties
+         (category, penalty, dismiss_count, accept_count, updated_at)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(category, 0.95, Math.max(cur.dismissCount, 3), cur.acceptCount, new Date().toISOString());
+    return true;
   }
 
   public setDeviceContext(ctx: DeviceContextSnapshot): void {
@@ -1002,6 +1030,44 @@ export class JarvisStore {
         : null,
       createdAt: String(r.created_at),
       updatedAt: String(r.updated_at),
+    }));
+  }
+
+  public saveCrystallizedSkill(skill: CrystallizedSkill): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO crystallized_skills
+         (id, slug, title, domain, source_job_id, steps_json, reuse_count, markdown_path, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        skill.id,
+        skill.slug,
+        skill.title,
+        skill.domain,
+        skill.sourceJobId,
+        JSON.stringify(skill.stepsSummary),
+        skill.reuseCount,
+        skill.markdownPath,
+        skill.createdAt
+      );
+  }
+
+  public listCrystallizedSkills(limit = 30): CrystallizedSkill[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM crystallized_skills ORDER BY created_at DESC LIMIT ?`)
+      .all(limit) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      slug: String(r.slug),
+      title: String(r.title),
+      domain: r.domain as CrystallizedSkill["domain"],
+      sourceJobId: String(r.source_job_id),
+      stepsSummary: JSON.parse(String(r.steps_json)),
+      reuseCount: Number(r.reuse_count),
+      markdownPath: String(r.markdown_path),
+      createdAt: String(r.created_at),
     }));
   }
 }

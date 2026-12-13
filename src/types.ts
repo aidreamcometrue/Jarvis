@@ -304,6 +304,35 @@ export interface BackgroundJob {
   updatedAt: string;
 }
 
+export interface SubtractionCandidate {
+  id: string;
+  kind: "stale_fact" | "zombie_commitment" | "noisy_category";
+  targetId: string;
+  label: string;
+  reason: string;
+  reversibleAction: string;
+}
+
+export interface SubtractionAuditReport {
+  timestamp: string;
+  totalBloatItems: number;
+  protectedBoundariesCount: number;
+  candidates: SubtractionCandidate[];
+  viewCard: JarvisViewCard;
+}
+
+export interface CrystallizedSkill {
+  id: string;
+  slug: string;
+  title: string;
+  domain: LifeWorkDomain;
+  sourceJobId: string;
+  stepsSummary: string[];
+  reuseCount: number;
+  markdownPath: string;
+  createdAt: string;
+}
+
 export interface ContextDeltaSnapshot {
   timestamp: string;
   isFull: boolean;

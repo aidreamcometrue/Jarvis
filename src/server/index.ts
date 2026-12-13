@@ -122,7 +122,7 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, {
           ok: true,
           service: "jarvis-personal-agent",
-          version: "0.7.0",
+          version: "0.8.0",
           llmProvider: config.llmProvider,
           llmModel:
             config.llmProvider === "gemini"
@@ -165,6 +165,8 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
           digest: buildEveningDigest(activeStore),
           weekly: buildWeeklyReview(activeStore),
           jobs: activeStore.listBackgroundJobs(15),
+          subtraction: orchestrator.getSubtractionCurator().audit(),
+          skills: activeStore.listCrystallizedSkills(20),
           mcpTools: mcp.listTools(),
           llm: {
             provider: config.llmProvider,
@@ -450,6 +452,40 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, { ok: true, ...out });
       }
 
+      if (method === "GET" && pathname === "/api/subtraction/audit") {
+        const report = orchestrator.getSubtractionCurator().audit();
+        return sendJson(res, 200, { ok: true, report });
+      }
+
+      if (method === "POST" && pathname === "/api/subtraction/apply") {
+        const body = await readBody(req);
+        const candidateIds = Array.isArray(body.candidateIds)
+          ? body.candidateIds.map((v) => String(v))
+          : undefined;
+        const applied = orchestrator.getSubtractionCurator().applyProposal(candidateIds);
+        const report = orchestrator.getSubtractionCurator().audit();
+        return sendJson(res, 200, { ok: true, applied, report });
+      }
+
+      if (method === "GET" && pathname === "/api/skills") {
+        return sendJson(res, 200, { ok: true, skills: activeStore.listCrystallizedSkills(30) });
+      }
+
+      if (method === "POST" && pathname === "/api/skills/crystallize") {
+        const body = await readBody(req);
+        const jobId = String(body.jobId || "").trim();
+        if (!jobId) {
+          return sendJson(res, 400, { ok: false, error: "jobId is required" });
+        }
+        try {
+          const skill = orchestrator.getSkillCrystallizer().crystallizeFromJob(jobId);
+          return sendJson(res, 200, { ok: true, skill });
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          return sendJson(res, 400, { ok: false, error: msg });
+        }
+      }
+
       if (method === "POST" && pathname.startsWith("/api/concerns/") && pathname.endsWith("/close")) {
         const concernId = pathname.slice("/api/concerns/".length, -"/close".length);
         const body = await readBody(req);
@@ -525,7 +561,7 @@ if (isMain) {
   server.listen(config.port, config.host, async () => {
     await channels.startAll();
     const lans = getLanAddresses();
-    console.log(`\nJarvis Personal Agent v0.7 running (${config.llmProvider}${config.llmProvider === "gemini" ? `:${config.geminiModel}` : ""} mode)`);
+    console.log(`\nJarvis Personal Agent v0.8 running (${config.llmProvider}${config.llmProvider === "gemini" ? `:${config.geminiModel}` : ""} mode)`);
     console.log(`  Local  : http://localhost:${config.port}`);
     for (const ip of lans) {
       console.log(`  iPhone : http://${ip}:${config.port}  (Safari -> Share -> Add to Home Screen)`);

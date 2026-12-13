@@ -5,7 +5,9 @@ import { BackgroundJobRunner } from "../jobs/backgroundRunner.ts";
 import { FinOpsRouter } from "../llm/finopsRouter.ts";
 import { LLMProvider } from "../llm/provider.ts";
 import { DiaryMemoryEngine } from "../memory/diaryMemory.ts";
+import { SubtractionCurator } from "../memory/subtractionCurator.ts";
 import { AntiDisturbanceEngine } from "../proactive/antiDisturbance.ts";
+import { SkillCrystallizer } from "../skills/crystallizer.ts";
 import type { JarvisStore } from "../storage/db.ts";
 import type {
   ChatMessage,
@@ -38,6 +40,8 @@ export class JarvisOrchestrator {
   private readonly config: JarvisConfig;
   private readonly store: JarvisStore;
   private readonly memory: DiaryMemoryEngine;
+  private readonly subtraction: SubtractionCurator;
+  private readonly skills: SkillCrystallizer;
   private readonly balance: LifeWorkBalanceEngine;
   private readonly jobs: BackgroundJobRunner;
   private readonly antiDisturbance: AntiDisturbanceEngine;
@@ -50,12 +54,22 @@ export class JarvisOrchestrator {
     this.config = config;
     this.store = store;
     this.memory = new DiaryMemoryEngine(store);
+    this.subtraction = new SubtractionCurator(store, this.memory);
+    this.skills = new SkillCrystallizer(store);
     this.balance = new LifeWorkBalanceEngine(store);
     this.jobs = new BackgroundJobRunner(store);
     this.antiDisturbance = new AntiDisturbanceEngine(config);
     this.llm = new LLMProvider(config);
     this.finops = new FinOpsRouter(config, store);
     this.snapshotter = new ContextSnapshotter();
+  }
+
+  public getSubtractionCurator(): SubtractionCurator {
+    return this.subtraction;
+  }
+
+  public getSkillCrystallizer(): SkillCrystallizer {
+    return this.skills;
   }
 
   public getJobRunner(): BackgroundJobRunner {
@@ -384,6 +398,17 @@ export class JarvisOrchestrator {
         workerResult: {
           worker: "BriefingSynth",
           summary: `已为你整理今日 Persona 日记（${entry.date} · ${entry.moodTone}）：\n\n${entry.summary}\n\n**明日策略微调**：${entry.tomorrowAdjustment}\n\n（完整 Markdown 日记已同步到「日记」页，随时可审阅修改。）`,
+        },
+      };
+    }
+
+    // 4.5 MemoryCurator Worker: Subtraction Curator bloat & staleness audit (V0.8)
+    if (/(减法体检|减法整理|清理冗余|瘦身|断舍离|\bprune\b)/i.test(text)) {
+      const report = this.subtraction.audit();
+      return {
+        workerResult: {
+          worker: "MemoryCurator",
+          summary: report.viewCard.fallback,
         },
       };
     }

@@ -13,6 +13,8 @@ const state = {
   digest: null,
   weekly: null,
   jobs: [],
+  subtraction: null,
+  skills: [],
   llm: null,
   bench: null,
 };
@@ -47,6 +49,8 @@ async function refreshState() {
   state.digest = data.digest || null;
   state.weekly = data.weekly || null;
   state.jobs = data.jobs || [];
+  state.subtraction = data.subtraction || null;
+  state.skills = data.skills || [];
   state.llm = data.llm;
 
   $("#modeSelect").value = state.context.mode;
@@ -156,9 +160,49 @@ function renderBalance() {
                   ? `<div class="muted" style="margin-top:4px;">Verifier: ${j.verificationReport.verified ? "✅ 强证据通过" : "❌ 存在未核实项"} (${j.verificationReport.checkedEvidence.length} 项证据)</div>`
                   : ""
               }
+              ${
+                j.status === "completed_verified"
+                  ? `<div style="margin-top:8px;"><button class="ghost-btn" data-crystallize="${escapeHtml(j.id)}">沉淀 Skill</button></div>`
+                  : ""
+              }
             </div>
           `;
         })
+        .join("");
+
+      jobList.querySelectorAll("[data-crystallize]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const res = await api("/api/skills/crystallize", {
+            method: "POST",
+            body: JSON.stringify({ jobId: btn.dataset.crystallize }),
+          });
+          if (!res.ok) {
+            alert(`沉淀未通过：${res.error || "任务未完成独立核验"}`);
+          }
+          await refreshState();
+        });
+      });
+    }
+  }
+
+  const skillList = $("#skillList");
+  if (skillList) {
+    if (state.skills.length === 0) {
+      skillList.innerHTML = `<div class="card muted">暂无已沉淀 Skill。后台重任务通过独立 Actor-Verifier 核验后，可一键沉淀为可复用 Markdown Skill。</div>`;
+    } else {
+      skillList.innerHTML = state.skills
+        .slice(0, 6)
+        .map(
+          (s) => `
+          <div class="card">
+            <div class="card-header">
+              <strong>${escapeHtml(s.title)}</strong>
+              <span class="badge notify">${escapeHtml(s.domain)}</span>
+            </div>
+            <div class="muted mono">${escapeHtml(s.slug)}.md · ${s.stepsSummary.length} 步 · 来源 ${escapeHtml(s.sourceJobId)}</div>
+          </div>
+        `
+        )
         .join("");
     }
   }
@@ -283,6 +327,38 @@ function renderDiaryAndProfile() {
         }
       </div>
     `;
+  }
+
+  const subtractionBox = $("#subtractionBox");
+  const sub = state.subtraction;
+  if (subtractionBox && sub) {
+    subtractionBox.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <strong>减法整理提案</strong>
+          <span class="badge ${sub.totalBloatItems > 0 ? "defer_to_digest" : "notify"}">冗余 ${sub.totalBloatItems} · 保护红线 ${sub.protectedBoundariesCount}</span>
+        </div>
+        ${
+          sub.totalBloatItems === 0
+            ? `<div class="muted">当前记忆、待办与通知规则都很清爽，无需清理。</div>`
+            : `${sub.candidates
+                .slice(0, 5)
+                .map(
+                  (c) =>
+                    `<div style="margin-top:6px;">• <strong>${escapeHtml(c.label)}</strong> <span class="muted">— ${escapeHtml(c.reason)}</span></div>`
+                )
+                .join("")}
+               <div style="margin-top:10px;"><button id="applySubtractionBtn" class="action-btn">应用减法归档（可逆）</button></div>`
+        }
+      </div>
+    `;
+    const applyBtn = $("#applySubtractionBtn");
+    if (applyBtn) {
+      applyBtn.addEventListener("click", async () => {
+        await api("/api/subtraction/apply", { method: "POST", body: "{}" });
+        await refreshState();
+      });
+    }
   }
 
   const diaryList = $("#diaryList");

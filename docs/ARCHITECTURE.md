@@ -55,3 +55,11 @@
 ## ADR-014: Independent Actor-Verifier Separation (Anti-Fake-Completion)
 - **Context**: LLMs frequently claim "Done!" even when an output file is missing, empty, or lacks a concrete execution receipt.
 - **Decision**: Separate step execution (`BackgroundJobRunner`) from completion verification (`verifyJobEvidence`). Verifier inspects actual disk artifact existence/size and rejects placeholder receipts (`"ok"`, `"done"`), explicitly recording gaps in `notVerified` and setting `failed_verification` instead of faking success.
+
+## ADR-015: Subtraction Curator (Reversible Bloat Pruning with Boundary Immunity)
+- **Context**: Personal Agents that only accumulate memories, commitments, and alert rules inevitably degrade into high-noise, high-latency clutter after weeks of use.
+- **Decision**: Add `SubtractionCurator` (`src/memory/subtractionCurator.ts`) to audit three bloat sources on demand: (1) decayed facts (`effectiveWeight <= 0.15`), strictly protecting `category === "boundary"` rules from ever being pruned; (2) zombie commitments (`>= 14` days stagnant or `nudgeCountToday >= 3`); and (3) chronically dismissed alert categories (`penalty >= 0.45 && penalty < 0.95 && dismissCount >= 3`). Never silently deletes data: surfaces an inspectable proposal card and applies only reversible archival (`valid_until` / `deferred` / `penalty = 0.95` permanent mute lock).
+
+## ADR-016: Verifier-Gated Procedural Skill Crystallization (Anti-Pollution Loop)
+- **Context**: Auto-saving every agent trajectory as a reusable skill quickly pollutes memory with broken, unverified, or half-finished workflows.
+- **Decision**: Add `SkillCrystallizer` (`src/skills/crystallizer.ts`) enforcing a strict Fail-Closed anti-pollution gate: only `BackgroundJob` records with `status === "completed_verified"` AND `verificationReport.verified === true` can be crystallized into human-readable Markdown skills (`data/skills/<slug>.md`) indexed idempotently by `source_job_id` in SQLite `crystallized_skills`.

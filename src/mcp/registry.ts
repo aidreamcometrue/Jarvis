@@ -115,6 +115,26 @@ export class McpToolRegistry {
         },
       },
       {
+        name: "jarvis_audit_subtraction",
+        description:
+          "Run the Subtraction Curator audit to identify stale decayed memories, zombie commitments, and muted noisy categories while protecting boundary facts.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {},
+        },
+      },
+      {
+        name: "jarvis_list_skills",
+        description:
+          "List verified procedural skills crystallized from completed_verified background jobs.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {},
+        },
+      },
+      {
         name: "jarvis_evaluate_interruption",
         description:
           "Ask Jarvis's Anti-Disturbance Engine whether an external agent is allowed to interrupt the user right now.",
@@ -234,6 +254,14 @@ export class McpToolRegistry {
         data = { jobs: this.store.listBackgroundJobs(20) };
         break;
       }
+      case "jarvis_audit_subtraction": {
+        data = this.orchestrator.getSubtractionCurator().audit();
+        break;
+      }
+      case "jarvis_list_skills": {
+        data = { skills: this.store.listCrystallizedSkills(30) };
+        break;
+      }
       case "jarvis_evaluate_interruption": {
         const candidate: ProactiveCandidate = {
           id: `mcp_${Date.now()}`,
@@ -287,7 +315,7 @@ export class McpToolRegistry {
         id,
         result: {
           protocolVersion: "2025-06-18",
-          serverInfo: { name: "jarvis-personal-agent-mcp", version: "0.5.0" },
+          serverInfo: { name: "jarvis-personal-agent-mcp", version: "0.8.0" },
           capabilities: { tools: {} },
         },
       };
