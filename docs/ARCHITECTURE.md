@@ -63,3 +63,7 @@
 ## ADR-016: Verifier-Gated Procedural Skill Crystallization (Anti-Pollution Loop)
 - **Context**: Auto-saving every agent trajectory as a reusable skill quickly pollutes memory with broken, unverified, or half-finished workflows.
 - **Decision**: Add `SkillCrystallizer` (`src/skills/crystallizer.ts`) enforcing a strict Fail-Closed anti-pollution gate: only `BackgroundJob` records with `status === "completed_verified"` AND `verificationReport.verified === true` can be crystallized into human-readable Markdown skills (`data/skills/<slug>.md`) indexed idempotently by `source_job_id` in SQLite `crystallized_skills`.
+
+## ADR-017: Domain-Isolated Skill Retrieval & Backwards-Compatible SQLite Migrations
+- **Context**: Crystallized skills only create compounding value when retrieved automatically on future similar jobs, yet naive keyword matching risks leaking `work` skills into `life` contexts or false-matching generic verbs; meanwhile adding new SQLite columns breaks existing live databases without explicit migrations.
+- **Decision**: Add zero-dependency bilingual `SkillMatcher` (`src/skills/matcher.ts`) using CJK bigram + ASCII token Dice/overlap scoring with generic stop-token filtering, disk Markdown existence verification, and strict `skill.domain === query.domain` privacy isolation. Wire automatic match & `reuse_count` increment into `BackgroundJobRunner`, backed by idempotent `PRAGMA table_info` + `ALTER TABLE` schema evolution in `JarvisStore`.

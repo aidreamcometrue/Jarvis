@@ -195,6 +195,8 @@ export class JarvisStore {
         current_step_index INTEGER NOT NULL,
         steps_json TEXT NOT NULL,
         pending_ask_id TEXT,
+        matched_skill_id TEXT,
+        matched_skill_slug TEXT,
         verification_json TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
@@ -213,6 +215,17 @@ export class JarvisStore {
         created_at TEXT NOT NULL
       );
     `);
+
+    // Backwards-compatible SQLite migration for existing databases upgraded from V0.7/V0.8
+    const jobCols = (
+      this.db.prepare(`PRAGMA table_info(background_jobs)`).all() as Array<Record<string, unknown>>
+    ).map((c) => String(c.name));
+    if (!jobCols.includes("matched_skill_id")) {
+      this.db.exec(`ALTER TABLE background_jobs ADD COLUMN matched_skill_id TEXT`);
+    }
+    if (!jobCols.includes("matched_skill_slug")) {
+      this.db.exec(`ALTER TABLE background_jobs ADD COLUMN matched_skill_slug TEXT`);
+    }
   }
 
   public close(): void {
@@ -979,8 +992,9 @@ export class JarvisStore {
       .prepare(
         `INSERT OR REPLACE INTO background_jobs
          (id, domain, title, goal, done_when, status, current_step_index,
-          steps_json, pending_ask_id, verification_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          steps_json, pending_ask_id, matched_skill_id, matched_skill_slug,
+          verification_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         job.id,
@@ -992,6 +1006,8 @@ export class JarvisStore {
         job.currentStepIndex,
         JSON.stringify(job.steps),
         job.pendingAskId,
+        job.matchedSkillId ?? null,
+        job.matchedSkillSlug ?? null,
         job.verificationReport ? JSON.stringify(job.verificationReport) : null,
         job.createdAt,
         job.updatedAt
@@ -1025,6 +1041,8 @@ export class JarvisStore {
       currentStepIndex: Number(r.current_step_index),
       steps: JSON.parse(String(r.steps_json)),
       pendingAskId: r.pending_ask_id ? String(r.pending_ask_id) : null,
+      matchedSkillId: r.matched_skill_id ? String(r.matched_skill_id) : null,
+      matchedSkillSlug: r.matched_skill_slug ? String(r.matched_skill_slug) : null,
       verificationReport: r.verification_json
         ? JSON.parse(String(r.verification_json))
         : null,
@@ -1051,6 +1069,18 @@ export class JarvisStore {
         skill.markdownPath,
         skill.createdAt
       );
+  }
+
+  public incrementSkillReuseCount(skillId: string): CrystallizedSkill | null {
+    const target = this.listCrystallizedSkills(100).find((s) => s.id === skillId);
+    if (!target) return null;
+    this.db
+      .prepare(`UPDATE crystallized_skills SET reuse_count = reuse_count + 1 WHERE id = ?`)
+      .run(skillId);
+    return {
+      ...target,
+      reuseCount: target.reuseCount + 1,
+    };
   }
 
   public listCrystallizedSkills(limit = 30): CrystallizedSkill[] {

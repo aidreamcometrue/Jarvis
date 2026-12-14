@@ -19,12 +19,12 @@ function makeTempDir(): string {
 }
 
 describe("Jarvis V0.1 Core & Silence Benchmark", () => {
-  it("passes all 40 adversarial Silence Benchmark scenarios with 0% FPIR", () => {
+  it("passes all 50 adversarial Silence Benchmark scenarios with 0% FPIR", () => {
     const report = runSilenceBenchmark();
-    assert.equal(report.totalCases, 40);
+    assert.equal(report.totalCases, 50);
     assert.equal(report.falsePositiveInterruptionRate, 0, "FPIR must be 0%");
     assert.equal(report.criticalMissCount, 0, "Critical emergencies must never be missed");
-    assert.equal(report.exactMatchAccuracy, 1, "All 40 scenarios should match expected policy");
+    assert.equal(report.exactMatchAccuracy, 1, "All 50 scenarios should match expected policy");
   });
 
   it("preserves bi-temporal fact history and applies exponential decay", () => {
@@ -198,7 +198,7 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
         report: { falsePositiveInterruptionRate: number; totalCases: number };
       };
       assert.equal(benchData.ok, true);
-      assert.equal(benchData.report.totalCases, 40);
+      assert.equal(benchData.report.totalCases, 50);
       assert.equal(benchData.report.falsePositiveInterruptionRate, 0);
 
       const mcpListRes = await fetch(`${base}/api/mcp`, {
@@ -317,10 +317,45 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       const skillsRes = await fetch(`${base}/api/skills`);
       const skillsData = (await skillsRes.json()) as {
         ok: boolean;
-        skills: Array<{ id: string }>;
+        skills: Array<{ id: string; reuseCount: number }>;
       };
       assert.equal(skillsData.ok, true);
       assert.ok(skillsData.skills.some((s) => s.id === crysData.skill.id));
+
+      // V0.9 SkillMatcher domain-isolated retrieval + BackgroundJob auto-reuse
+      const matchWorkRes = await fetch(
+        `${base}/api/skills/match?q=${encodeURIComponent("季度架构评审复核")}&domain=work`
+      );
+      const matchWork = (await matchWorkRes.json()) as {
+        ok: boolean;
+        match: { skill: { id: string } } | null;
+      };
+      assert.equal(matchWork.ok, true);
+      assert.equal(matchWork.match?.skill.id, crysData.skill.id);
+
+      const matchLifeRes = await fetch(
+        `${base}/api/skills/match?q=${encodeURIComponent("季度架构评审复核")}&domain=life`
+      );
+      const matchLife = (await matchLifeRes.json()) as { ok: boolean; match: unknown };
+      assert.equal(matchLife.ok, true);
+      assert.equal(matchLife.match, null, "Work skill must never leak into life domain");
+
+      const reusedJobRes = await fetch(`${base}/api/jobs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: "季度架构评审复核文档",
+          domain: "work",
+          includeExternalStep: false,
+        }),
+      });
+      const reusedJobData = (await reusedJobRes.json()) as {
+        ok: boolean;
+        job: { matchedSkillSlug: string; status: string };
+      };
+      assert.equal(reusedJobData.ok, true);
+      assert.equal(reusedJobData.job.matchedSkillSlug, crysData.skill.slug);
+      assert.equal(reusedJobData.job.status, "completed_verified");
 
       const chRes = await fetch(`${base}/api/channels`);
       const chData = (await chRes.json()) as { ok: boolean; channels: Array<{ name: string }> };
@@ -550,10 +585,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 14 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 16 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 14);
+    assert.equal(report.total, 16);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 14);
+    assert.equal(report.passed, 16);
   });
 });

@@ -122,7 +122,7 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, {
           ok: true,
           service: "jarvis-personal-agent",
-          version: "0.8.0",
+          version: "0.9.0",
           llmProvider: config.llmProvider,
           llmModel:
             config.llmProvider === "gemini"
@@ -471,6 +471,16 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, { ok: true, skills: activeStore.listCrystallizedSkills(30) });
       }
 
+      if (method === "GET" && pathname === "/api/skills/match") {
+        const query = (url.searchParams.get("q") || "").trim();
+        const domain = url.searchParams.get("domain") === "life" ? "life" : "work";
+        if (!query) {
+          return sendJson(res, 400, { ok: false, error: "q query parameter is required" });
+        }
+        const match = orchestrator.getJobRunner().getSkillMatcher().match({ query, domain });
+        return sendJson(res, 200, { ok: true, query, domain, match });
+      }
+
       if (method === "POST" && pathname === "/api/skills/crystallize") {
         const body = await readBody(req);
         const jobId = String(body.jobId || "").trim();
@@ -561,7 +571,7 @@ if (isMain) {
   server.listen(config.port, config.host, async () => {
     await channels.startAll();
     const lans = getLanAddresses();
-    console.log(`\nJarvis Personal Agent v0.8 running (${config.llmProvider}${config.llmProvider === "gemini" ? `:${config.geminiModel}` : ""} mode)`);
+    console.log(`\nJarvis Personal Agent v0.9 running (${config.llmProvider}${config.llmProvider === "gemini" ? `:${config.geminiModel}` : ""} mode)`);
     console.log(`  Local  : http://localhost:${config.port}`);
     for (const ip of lans) {
       console.log(`  iPhone : http://${ip}:${config.port}  (Safari -> Share -> Add to Home Screen)`);

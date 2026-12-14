@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import { loadConfig } from "../config.ts";
 import { JarvisOrchestrator } from "../core/orchestrator.ts";
+import { runSilenceBenchmark } from "../eval/benchmark.ts";
 import { verifyJobEvidence } from "../jobs/backgroundRunner.ts";
 import { FinOpsRouter } from "../llm/finopsRouter.ts";
 import { McpToolRegistry } from "../mcp/registry.ts";
@@ -427,6 +428,50 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       name: "Skill Crystallizer Anti-Pollution Gate & Idempotent Persistence",
       pass: c14Pass,
       detail: `rejectedUnverified=${rejectedUnverified}, idempotent=${reCrystallized.id === crystallized.id}, slug=${crystallized.slug}, saved=${persistedSkills.length}`,
+    });
+
+    // C15: SkillMatcher domain-isolated retrieval + BackgroundJob auto-reuse & reuseCount increment
+    const matcher = orch.getJobRunner().getSkillMatcher();
+    const crossDomainLeak = matcher.match({ query: "深度竞调邮件方案", domain: "life" });
+    const unrelatedNoise = matcher.match({ query: "安排团队周五聚餐订座", domain: "work" });
+    const { job: reusedJob, matchedSkill } = orch.getJobRunner().createAndRun({
+      title: "深度竞调报告更新",
+      domain: "work",
+      includeExternalStep: false,
+    });
+    const updatedSkill = store.listCrystallizedSkills().find((s) => s.id === crystallized.id);
+    const reusedArtifactPath = reusedJob.steps.find((s) => s.kind === "local_write")?.artifactPath;
+    const reusedArtifactBody =
+      reusedArtifactPath && existsSync(reusedArtifactPath)
+        ? readFileSync(reusedArtifactPath, "utf8")
+        : "";
+    const c15Pass =
+      crossDomainLeak === null &&
+      unrelatedNoise === null &&
+      matchedSkill?.skill.id === crystallized.id &&
+      reusedJob.matchedSkillSlug === crystallized.slug &&
+      reusedJob.status === "completed_verified" &&
+      updatedSkill?.reuseCount === 1 &&
+      reusedArtifactBody.includes("Reused Verified Skill");
+    checks.push({
+      id: "C15",
+      name: "SkillMatcher Domain Isolation & Auto-Reuse Compounding Loop",
+      pass: c15Pass,
+      detail: `crossDomainBlocked=${crossDomainLeak === null}, matched=${matchedSkill?.skill.slug ?? "none"}, reuseCount=${updatedSkill?.reuseCount ?? 0}`,
+    });
+
+    // C16: 50-scenario Long-Horizon Silence Benchmark invariant (0.0% FPIR & 0 critical miss)
+    const bench = runSilenceBenchmark();
+    const c16Pass =
+      bench.totalCases === 50 &&
+      bench.exactMatchAccuracy === 1 &&
+      bench.falsePositiveInterruptionRate === 0 &&
+      bench.criticalMissCount === 0;
+    checks.push({
+      id: "C16",
+      name: "50-Scenario Long-Horizon Silence Benchmark Gate",
+      pass: c16Pass,
+      detail: `cases=${bench.totalCases}, exact=${(bench.exactMatchAccuracy * 100).toFixed(1)}%, fpir=${(bench.falsePositiveInterruptionRate * 100).toFixed(1)}%, critMiss=${bench.criticalMissCount}`,
     });
 
     store.close();

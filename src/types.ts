@@ -299,6 +299,8 @@ export interface BackgroundJob {
   currentStepIndex: number;
   steps: JobStep[];
   pendingAskId: string | null;
+  matchedSkillId?: string | null;
+  matchedSkillSlug?: string | null;
   verificationReport: JobVerificationReport | null;
   createdAt: string;
   updatedAt: string;
@@ -331,6 +333,13 @@ export interface CrystallizedSkill {
   reuseCount: number;
   markdownPath: string;
   createdAt: string;
+}
+
+export interface SkillMatchResult {
+  skill: CrystallizedSkill;
+  score: number;
+  matchedTokens: string[];
+  reason: string;
 }
 
 export interface ContextDeltaSnapshot {

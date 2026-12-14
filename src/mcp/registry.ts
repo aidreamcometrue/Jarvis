@@ -135,6 +135,24 @@ export class McpToolRegistry {
         },
       },
       {
+        name: "jarvis_match_skill",
+        description:
+          "Retrieve the best domain-isolated verified Markdown skill matching a new task description.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {
+            query: { type: "string", description: "Task title or goal to match" },
+            domain: {
+              type: "string",
+              description: "Privacy domain boundary (work or life)",
+              enum: ["work", "life"],
+            },
+          },
+          required: ["query"],
+        },
+      },
+      {
         name: "jarvis_evaluate_interruption",
         description:
           "Ask Jarvis's Anti-Disturbance Engine whether an external agent is allowed to interrupt the user right now.",
@@ -262,6 +280,16 @@ export class McpToolRegistry {
         data = { skills: this.store.listCrystallizedSkills(30) };
         break;
       }
+      case "jarvis_match_skill": {
+        const query = String(args.query || "").trim();
+        const domain = args.domain === "life" ? "life" : "work";
+        data = {
+          query,
+          domain,
+          match: this.orchestrator.getJobRunner().getSkillMatcher().match({ query, domain }),
+        };
+        break;
+      }
       case "jarvis_evaluate_interruption": {
         const candidate: ProactiveCandidate = {
           id: `mcp_${Date.now()}`,
@@ -315,7 +343,7 @@ export class McpToolRegistry {
         id,
         result: {
           protocolVersion: "2025-06-18",
-          serverInfo: { name: "jarvis-personal-agent-mcp", version: "0.8.0" },
+          serverInfo: { name: "jarvis-personal-agent-mcp", version: "0.9.0" },
           capabilities: { tools: {} },
         },
       };

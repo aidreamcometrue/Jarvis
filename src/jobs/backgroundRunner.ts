@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { SkillMatcher } from "../skills/matcher.ts";
 import type { JarvisStore } from "../storage/db.ts";
 import type {
   BackgroundJob,
@@ -8,6 +9,7 @@ import type {
   JobVerificationReport,
   LifeWorkDomain,
   PendingAsk,
+  SkillMatchResult,
 } from "../types.ts";
 
 const PLACEHOLDER_RECEIPTS = new Set(["", "ok", "done", "success", "mock", "todo", "tbd"]);
@@ -73,9 +75,15 @@ export function verifyJobEvidence(job: BackgroundJob): JobVerificationReport {
  */
 export class BackgroundJobRunner {
   private readonly store: JarvisStore;
+  private readonly matcher: SkillMatcher;
 
   constructor(store: JarvisStore) {
     this.store = store;
+    this.matcher = new SkillMatcher(store);
+  }
+
+  public getSkillMatcher(): SkillMatcher {
+    return this.matcher;
   }
 
   public createAndRun(input: {
@@ -84,7 +92,8 @@ export class BackgroundJobRunner {
     domain?: LifeWorkDomain;
     doneWhen?: string;
     includeExternalStep?: boolean;
-  }): { job: BackgroundJob; pendingAsk?: PendingAsk } {
+    reuseSkill?: boolean;
+  }): { job: BackgroundJob; pendingAsk?: PendingAsk; matchedSkill?: SkillMatchResult | null } {
     const id = `job_${randomUUID().slice(0, 8)}`;
     const now = new Date().toISOString();
     const domain: LifeWorkDomain = input.domain ?? "work";
@@ -94,10 +103,27 @@ export class BackgroundJobRunner {
         `${input.title} ${input.goal || ""}`
       );
 
+    const matchedSkill =
+      input.reuseSkill === false
+        ? null
+        : this.matcher.match({
+            query: `${input.title} ${input.goal || ""}`,
+            domain,
+          });
+
+    if (matchedSkill) {
+      const incremented = this.store.incrementSkillReuseCount(matchedSkill.skill.id);
+      if (incremented) {
+        matchedSkill.skill = incremented;
+      }
+    }
+
     const steps: JobStep[] = [
       {
         id: "s1_context",
-        label: "汇总上下文与前置约束（只读）",
+        label: matchedSkill
+          ? `汇总上下文并复用 Skill「${matchedSkill.skill.slug}」（只读）`
+          : "汇总上下文与前置约束（只读）",
         kind: "read_only",
         status: "pending",
         runCount: 0,
@@ -131,13 +157,16 @@ export class BackgroundJobRunner {
       currentStepIndex: 0,
       steps,
       pendingAskId: null,
+      matchedSkillId: matchedSkill ? matchedSkill.skill.id : null,
+      matchedSkillSlug: matchedSkill ? matchedSkill.skill.slug : null,
       verificationReport: null,
       createdAt: now,
       updatedAt: now,
     };
 
     this.store.saveBackgroundJob(job);
-    return this.advance(job.id, false);
+    const result = this.advance(job.id, false);
+    return { ...result, matchedSkill };
   }
 
   /**
@@ -237,24 +266,26 @@ export class BackgroundJobRunner {
         const openCommitments = this.store
           .listCommitments(job.domain)
           .filter((c) => c.status !== "done").length;
-        step.receipt = `context_gathered:facts=${factsCount},open_${job.domain}=${openCommitments}`;
+        const skillTag = job.matchedSkillSlug ? `,reused_skill=${job.matchedSkillSlug}` : "";
+        step.receipt = `context_gathered:facts=${factsCount},open_${job.domain}=${openCommitments}${skillTag}`;
       } else if (step.kind === "local_write") {
         const artifactPath = path.join(this.store.dataDir, "jobs", `${job.id}.md`);
-        const md = [
+        const mdLines = [
           `# Background Job Artifact · ${job.title}`,
           "",
           `- **Job ID**: \`${job.id}\``,
           `- **Domain**: \`${job.domain}\``,
           `- **Goal**: ${job.goal}`,
           `- **Done When**: ${job.doneWhen}`,
+          ...(job.matchedSkillSlug ? [`- **Reused Verified Skill**: \`${job.matchedSkillSlug}\``] : []),
           `- **Generated At**: ${doneAt}`,
           "",
           "## Structured Execution Brief",
           "1. Read-only context gathered cleanly without leaking cross-domain data.",
           "2. Actionable deliverable persisted locally for independent Verifier inspection.",
           "",
-        ].join("\n");
-        writeFileSync(artifactPath, md, "utf8");
+        ];
+        writeFileSync(artifactPath, mdLines.join("\n"), "utf8");
         step.artifactPath = artifactPath;
         step.receipt = `artifact_written:${path.basename(artifactPath)}`;
       } else {

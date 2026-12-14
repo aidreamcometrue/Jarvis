@@ -55,13 +55,14 @@ export async function handleChannelInput(
         "/jobs — 查看后台重任务断点进度与 Verifier 证据状态",
         "/prune — 减法体检：识别过期记忆、僵尸待办与高频静音规则（不删红线边界）",
         "/skills — 查看已从验收通过重任务沉淀的复用 Skill",
+        "/match <任务描述> — 检索可复用的同域已验收 Skill 模板",
         "/checkin sleep=7.5 work=8 meetings=2 workout=yes — 同步今日体征",
         "/status — 查看当前状态、今日打扰预算与类别惩罚权重",
         "/diary — 立即生成并阅读今日 Persona 日记",
         "/digest — 查看今日白天延后汇总的晚间简报",
         "/weekly — 查看近 7 日生活×工作与 FinOps 周度复盘",
         "/profile — 查看动态衰减用户画像",
-        "/bench — 实跑 40 场景防打扰 Silence Benchmark",
+        "/bench — 实跑 50 场景防打扰 Silence Benchmark",
         "/test_push — 触发一次真实主动触达门控测试（放行则带反馈按钮）",
       ].join("\n"),
     };
@@ -171,12 +172,13 @@ export async function handleChannelInput(
   if (trimmed.startsWith("/job ")) {
     const title = trimmed.slice(5).trim();
     if (!title) return { replyText: "用法：/job <重任务标题>" };
-    const { job, pendingAsk } = orchestrator.getJobRunner().createAndRun({ title });
+    const { job, pendingAsk, matchedSkill } = orchestrator.getJobRunner().createAndRun({ title });
+    const reuseHint = matchedSkill ? `（自动复用 Skill: ${matchedSkill.skill.slug}）` : "";
     return {
       replyText:
         job.status === "suspended_approval"
-          ? `后台重任务 ${job.id} 已落盘前 ${job.currentStepIndex}/${job.steps.length} 步，停在外部写断点（待拍板卡 ${pendingAsk?.id}），批准后自动断点续跑。`
-          : `后台重任务 ${job.id} 已完成并通过独立 Verifier 核验（${job.status}）。`,
+          ? `后台重任务 ${job.id}${reuseHint} 已落盘前 ${job.currentStepIndex}/${job.steps.length} 步，停在外部写断点（待拍板卡 ${pendingAsk?.id}），批准后自动断点续跑。`
+          : `后台重任务 ${job.id}${reuseHint} 已完成并通过独立 Verifier 核验（${job.status}）。`,
     };
   }
 
@@ -248,8 +250,25 @@ export async function handleChannelInput(
       replyText:
         `已沉淀复用 Skill（${list.length} 项）：\n` +
         list
-          .map((s) => `- [${s.domain}] ${s.title} (${s.slug} · 来源 ${s.sourceJobId})`)
+          .map(
+            (s) =>
+              `- [${s.domain}] ${s.title} (${s.slug} · 复用 ${s.reuseCount} 次 · 来源 ${s.sourceJobId})`
+          )
           .join("\n"),
+    };
+  }
+
+  if (trimmed.startsWith("/match ")) {
+    const raw = trimmed.slice(7).trim();
+    const isLife = /^life\s+/i.test(raw);
+    const query = isLife ? raw.replace(/^life\s+/i, "").trim() : raw;
+    const domain = isLife ? "life" : "work";
+    const m = orchestrator.getJobRunner().getSkillMatcher().match({ query, domain });
+    if (!m) {
+      return { replyText: `未在 ${domain} 域命中可复用的已验收 Skill（查询：${query}）。` };
+    }
+    return {
+      replyText: `${m.reason}\n命中词元：${m.matchedTokens.join(" / ")}\n历史复用次数：${m.skill.reuseCount}`,
     };
   }
 

@@ -154,7 +154,7 @@ function renderBalance() {
                 <strong>${escapeHtml(j.title)}</strong>
                 <span class="badge ${badge}">${escapeHtml(j.status)}</span>
               </div>
-              <div class="muted mono">checkpoint ${j.currentStepIndex}/${j.steps.length} · ${escapeHtml(j.id)}</div>
+              <div class="muted mono">checkpoint ${j.currentStepIndex}/${j.steps.length} · ${escapeHtml(j.id)}${j.matchedSkillSlug ? ` · 复用 ${escapeHtml(j.matchedSkillSlug)}` : ""}</div>
               ${
                 j.verificationReport
                   ? `<div class="muted" style="margin-top:4px;">Verifier: ${j.verificationReport.verified ? "✅ 强证据通过" : "❌ 存在未核实项"} (${j.verificationReport.checkedEvidence.length} 项证据)</div>`
@@ -199,7 +199,7 @@ function renderBalance() {
               <strong>${escapeHtml(s.title)}</strong>
               <span class="badge notify">${escapeHtml(s.domain)}</span>
             </div>
-            <div class="muted mono">${escapeHtml(s.slug)}.md · ${s.stepsSummary.length} 步 · 来源 ${escapeHtml(s.sourceJobId)}</div>
+            <div class="muted mono">${escapeHtml(s.slug)}.md · ${s.stepsSummary.length} 步 · 复用 ${s.reuseCount} 次 · 来源 ${escapeHtml(s.sourceJobId)}</div>
           </div>
         `
         )
