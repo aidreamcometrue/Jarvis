@@ -1,5 +1,6 @@
 import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import type { JarvisOrchestrator } from "../core/orchestrator.ts";
+import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import type { JarvisStore } from "../storage/db.ts";
 import type { ProactiveCandidate } from "../types.ts";
@@ -153,6 +154,16 @@ export class McpToolRegistry {
         },
       },
       {
+        name: "jarvis_export_health_report",
+        description:
+          "Export an end-to-end V1.0 evaluation & health report aggregating 50-scenario Silence Benchmark, balance, FinOps spend, subtraction hygiene, and verified skill reuse.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {},
+        },
+      },
+      {
         name: "jarvis_evaluate_interruption",
         description:
           "Ask Jarvis's Anti-Disturbance Engine whether an external agent is allowed to interrupt the user right now.",
@@ -290,6 +301,13 @@ export class McpToolRegistry {
         };
         break;
       }
+      case "jarvis_export_health_report": {
+        data = buildSystemHealthReport(this.store, this.orchestrator, {
+          conformance: null,
+          writeMarkdownSnapshot: false,
+        });
+        break;
+      }
       case "jarvis_evaluate_interruption": {
         const candidate: ProactiveCandidate = {
           id: `mcp_${Date.now()}`,
@@ -343,7 +361,7 @@ export class McpToolRegistry {
         id,
         result: {
           protocolVersion: "2025-06-18",
-          serverInfo: { name: "jarvis-personal-agent-mcp", version: "0.9.0" },
+          serverInfo: { name: "jarvis-personal-agent-mcp", version: JARVIS_VERSION },
           capabilities: { tools: {} },
         },
       };

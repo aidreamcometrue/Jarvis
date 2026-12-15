@@ -55,8 +55,12 @@ npm start
 # 2. 运行 50 场景防打扰 Silence Benchmark
 npm run bench
 
-# 3. 运行全部单元测试与端到端 API 测试
+# 3. 运行 18 项 Runtime Conformance 铁律与全量测试
+npm run conformance
 npm test
+
+# 4. 一键导出 V1.0 系统健康与评测 Markdown 报告（写入 data/reports/YYYY-MM-DD.md）
+npm run report
 ```
 
 启动后终端会打印本机局域网地址（如 `http://192.168.x.x:8787`），用 **iPhone Safari** 打开 → 点击分享 → **「添加到主屏幕」** 即可使用。若需接入云端大模型，复制 `.env.example` 为 `.env` 填入 `OPENAI_API_KEY`（兼容 DeepSeek / OpenRouter / Ollama）或 `ANTHROPIC_API_KEY`。
@@ -68,6 +72,7 @@ iPhone 专注模式自动上报配置详见：[ios/JarvisBridge/SHORTCUTS_SETUP.
 ## 四、目录结构与每日开发日志
 
 - `src/memory/subtractionCurator.ts` — 减法整理器（V0.8 独家特性：扫描过期记忆、僵尸待办与高频静音规则，强保护红线边界，一键可逆归档防臃肿）
+- `src/eval/healthReport.ts` — V1.0 端到端系统健康与评测报告导出器（`npm run report` / `GET /api/report` / `jarvis_export_health_report`，聚合 50 场景 Benchmark、18 项 Conformance、FinOps、减法体检与 Skill 复利）
 - `src/skills/matcher.ts` — 同域已验收 Skill 检索与复用回注器（V0.9：零依赖中英双语分词打分、公私域隔离、磁盘完整性核验与自动累计 `reuseCount`）
 - `src/skills/crystallizer.ts` — 验收入库 Skill 沉淀器（Fail-Closed 防污染门控：仅 `completed_verified` 重任务可幂等沉淀为 `data/skills/*.md`）
 - `src/jobs/backgroundRunner.ts` — Super Agent 异步重任务状态机（SQLite 步进 Checkpointing 断点续传 + 非阻塞手机审批挂起 + 独立 `Actor-Verifier` 强证据防假交付）

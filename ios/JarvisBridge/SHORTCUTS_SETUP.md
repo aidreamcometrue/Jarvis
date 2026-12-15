@@ -29,7 +29,18 @@
       ```
   - 可用 `mode` 值：`idle` / `deep_focus` / `workout` / `driving` / `dating` / `meeting` / `commuting` / `sleeping`。
 - **场景 B（关闭专注模式时）**：发送 `"mode": "idle", "isFocusModeOn": false`，Jarvis 会自动解除拦截并展示此前延后的高价值汇总。
+- **场景 C（起床 / 完成体能训练时自动同步生活体征 → 过劳保护）**：
+  - 触发条件：`唤醒闹钟停止` 或 `结束体能训练`
+  - 动作：先从 Apple Health 读取昨晚「睡眠分析」时长，再调用 `POST http://<你的主机地址>:8787/api/telemetry`：
+    ```json
+    {
+      "sleepHours": 5.5,
+      "workoutDone": true,
+      "presenceMinutes": 45
+    }
+    ```
+  - 当睡眠低于 `6.0` 小时或当日工作负荷过高时，Jarvis 会自动激活 **过劳保护熔断（Burnout Brake）**，冻结非 P0 工作催促并优先保护休息节奏。
 
 ## 第三步：原生 Swift 扩展（给后续独立 iOS App 使用）
 
-本目录同时提供可直接编译的 Swift 6 Package（`JarvisBridge`），可在 Xcode 项目中直接引入 `JarvisContextClient`，结合 iOS `AppIntents` / `FocusFilter` 实现系统级无感同步。
+本目录同时提供可直接编译的 Swift 6 Package（`JarvisBridge`），可在 Xcode 项目中直接引入 `JarvisContextClient`（含 `syncContext`、`syncLifeTelemetry` 与 `fetchHealthStatus`），结合 iOS `AppIntents` / `FocusFilter` / `HealthKit` 实现系统级无感同步。

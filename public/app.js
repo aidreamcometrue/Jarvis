@@ -581,6 +581,27 @@ $("#runBenchBtn").addEventListener("click", async () => {
   if (data.ok) renderBenchmark(data.report);
 });
 
+$("#exportReportBtn")?.addEventListener("click", async () => {
+  const box = $("#healthReportBox");
+  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 18 项 Conformance 核验...</div>`;
+  const data = await api("/api/report?conformance=1&save=1");
+  if (!data.ok || !box) return;
+  const r = data.report;
+  const confLabel = r.conformance ? `${r.conformance.passed}/${r.conformance.total}` : "skipped";
+  box.innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <strong>Jarvis V${escapeHtml(r.version)} 系统健康与评测总卡</strong>
+        <span class="badge notify">Conformance ${escapeHtml(confLabel)}</span>
+      </div>
+      <div class="muted" style="white-space:pre-line;">${escapeHtml(r.viewCard.fallback)}</div>
+      <div class="mono muted" style="margin-top:8px;">
+        <a href="/api/report?conformance=1&format=markdown" target="_blank" style="color:var(--ok);">打开完整 Markdown 报告 ↗</a>
+      </div>
+    </div>
+  `;
+});
+
 const SAMPLE_EVENTS = [
   {
     category: "financial_due",

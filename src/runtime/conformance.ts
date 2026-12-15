@@ -6,6 +6,7 @@ import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import { loadConfig } from "../config.ts";
 import { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark } from "../eval/benchmark.ts";
+import { buildSystemHealthReport } from "../eval/healthReport.ts";
 import { verifyJobEvidence } from "../jobs/backgroundRunner.ts";
 import { FinOpsRouter } from "../llm/finopsRouter.ts";
 import { McpToolRegistry } from "../mcp/registry.ts";
@@ -472,6 +473,59 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       name: "50-Scenario Long-Horizon Silence Benchmark Gate",
       pass: c16Pass,
       detail: `cases=${bench.totalCases}, exact=${(bench.exactMatchAccuracy * 100).toFixed(1)}%, fpir=${(bench.falsePositiveInterruptionRate * 100).toFixed(1)}%, critMiss=${bench.criticalMissCount}`,
+    });
+
+    // C17: V1.0 End-to-End System Health & Eval Report Exporter + Markdown Snapshot Integrity
+    const healthReport = buildSystemHealthReport(store, orch, {
+      conformance: null,
+      dailyTokenBudget: config.dailyTokenBudget,
+      writeMarkdownSnapshot: true,
+    });
+    const snapOk =
+      Boolean(healthReport.snapshotPath) &&
+      existsSync(healthReport.snapshotPath!) &&
+      readFileSync(healthReport.snapshotPath!, "utf8").includes(
+        "Jarvis V1.0 Health & Evaluation Report"
+      );
+    const c17Pass =
+      healthReport.version === "1.0.0" &&
+      healthReport.benchmark.totalCases === 50 &&
+      healthReport.benchmark.falsePositiveInterruptionRate === 0 &&
+      healthReport.skills.crystallizedCount >= 1 &&
+      healthReport.skills.totalReuseCount >= 1 &&
+      healthReport.subtraction.protectedBoundariesCount >= 1 &&
+      snapOk;
+    checks.push({
+      id: "C17",
+      name: "V1.0 Health & Eval Report Exporter & Snapshot Persistence",
+      pass: c17Pass,
+      detail: `v=${healthReport.version}, skills=${healthReport.skills.crystallizedCount}(reuse=${healthReport.skills.totalReuseCount}), snapshot=${snapOk}`,
+    });
+
+    // C18: Swift 6 LifeTelemetryPayload Contract -> Burnout Brake Recovery Protection
+    orch.getBalanceEngine().updateTelemetry({
+      sleepHours: 5.0,
+      workoutDone: false,
+      presenceMinutes: 0,
+      workHours: 10.5,
+      meetingCount: 6,
+    });
+    const brakeSnap = orch.getBalanceEngine().computeBalanceSnapshot();
+    const brakeNudge = orch.getBalanceEngine().buildGentleNudgeCandidate({
+      ...store.getDeviceContext(),
+      mode: "idle",
+    });
+    const c18Pass =
+      brakeSnap.burnoutBrakeActive &&
+      brakeSnap.mode === "burnout_brake" &&
+      brakeSnap.workLoadScore >= 70 &&
+      brakeNudge.candidate?.category === "health_safety" &&
+      brakeNudge.candidate.title.includes("护体提醒");
+    checks.push({
+      id: "C18",
+      name: "iOS Swift 6 LifeTelemetry Contract -> Burnout Brake Switch",
+      pass: c18Pass,
+      detail: `mode=${brakeSnap.mode}, load=${brakeSnap.workLoadScore}, nudgeCategory=${brakeNudge.candidate?.category ?? "none"}`,
     });
 
     store.close();

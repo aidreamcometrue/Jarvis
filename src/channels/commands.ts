@@ -2,6 +2,7 @@ import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import type { JarvisConfig } from "../config.ts";
 import type { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark } from "../eval/benchmark.ts";
+import { buildSystemHealthReport } from "../eval/healthReport.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { runRuntimeConformance } from "../runtime/conformance.ts";
 import type { JarvisStore } from "../storage/db.ts";
@@ -63,6 +64,7 @@ export async function handleChannelInput(
         "/weekly — 查看近 7 日生活×工作与 FinOps 周度复盘",
         "/profile — 查看动态衰减用户画像",
         "/bench — 实跑 50 场景防打扰 Silence Benchmark",
+        "/report — 导出 V1.0 端到端健康与评测总卡（含 18 项铁律 + 50 场景 + FinOps）",
         "/test_push — 触发一次真实主动触达门控测试（放行则带反馈按钮）",
       ].join("\n"),
     };
@@ -292,6 +294,16 @@ export async function handleChannelInput(
         ...r.checks.map((c) => `${c.pass ? "✔" : "✘"} [${c.id}] ${c.name}`),
       ].join("\n"),
     };
+  }
+
+  if (trimmed === "/report") {
+    const conf = await runRuntimeConformance();
+    const report = buildSystemHealthReport(store, orchestrator, {
+      conformance: { passed: conf.passed, total: conf.total, failed: conf.failed },
+      dailyTokenBudget: config.dailyTokenBudget,
+      writeMarkdownSnapshot: false,
+    });
+    return { replyText: report.viewCard.fallback };
   }
 
   if (trimmed === "/bench") {

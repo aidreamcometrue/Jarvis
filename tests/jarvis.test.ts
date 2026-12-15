@@ -357,6 +357,48 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       assert.equal(reusedJobData.job.matchedSkillSlug, crysData.skill.slug);
       assert.equal(reusedJobData.job.status, "completed_verified");
 
+      // V1.0 Health & Evaluation Report Exporter (JSON + Markdown) + iOS LifeTelemetry contract
+      const reportJsonRes = await fetch(`${base}/api/report`);
+      const reportJson = (await reportJsonRes.json()) as {
+        ok: boolean;
+        report: {
+          version: string;
+          benchmark: { totalCases: number; falsePositiveInterruptionRate: number };
+          skills: { crystallizedCount: number; totalReuseCount: number };
+        };
+      };
+      assert.equal(reportJson.ok, true);
+      assert.equal(reportJson.report.version, "1.0.0");
+      assert.equal(reportJson.report.benchmark.totalCases, 50);
+      assert.equal(reportJson.report.benchmark.falsePositiveInterruptionRate, 0);
+      assert.ok(reportJson.report.skills.crystallizedCount >= 1);
+      assert.ok(reportJson.report.skills.totalReuseCount >= 1);
+
+      const reportMdRes = await fetch(`${base}/api/report?format=markdown`);
+      assert.equal(reportMdRes.status, 200);
+      assert.ok(reportMdRes.headers.get("content-type")?.includes("text/markdown"));
+      const reportMd = await reportMdRes.text();
+      assert.ok(reportMd.includes("Jarvis V1.0 Health & Evaluation Report"));
+
+      const iosTelRes = await fetch(`${base}/api/telemetry`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sleepHours: 5.2,
+          workoutDone: false,
+          presenceMinutes: 0,
+          workHours: 10.0,
+          meetingCount: 5,
+        }),
+      });
+      const iosTel = (await iosTelRes.json()) as {
+        ok: boolean;
+        balance: { mode: string; burnoutBrakeActive: boolean };
+      };
+      assert.equal(iosTel.ok, true);
+      assert.equal(iosTel.balance.burnoutBrakeActive, true);
+      assert.equal(iosTel.balance.mode, "burnout_brake");
+
       const chRes = await fetch(`${base}/api/channels`);
       const chData = (await chRes.json()) as { ok: boolean; channels: Array<{ name: string }> };
       assert.equal(chData.ok, true);
@@ -585,10 +627,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 16 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 18 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 16);
+    assert.equal(report.total, 18);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 16);
+    assert.equal(report.passed, 18);
   });
 });

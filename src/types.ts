@@ -400,3 +400,45 @@ export interface BenchmarkReport {
     latencyMs: number;
   }>;
 }
+
+export interface SystemHealthReport {
+  version: string;
+  generatedAt: string;
+  benchmark: {
+    totalCases: number;
+    exactMatchAccuracy: number;
+    falsePositiveInterruptionRate: number;
+    silenceAccuracy: number;
+    criticalMissCount: number;
+    p95LatencyMs: number;
+  };
+  conformance: {
+    passed: number;
+    total: number;
+    failed: number;
+  } | null;
+  balance: {
+    mode: BalanceMode;
+    burnoutBrakeActive: boolean;
+    workLoadScore: number;
+    lifeVitalityScore: number;
+  };
+  finops: {
+    dailyTokensUsed: number;
+    dailyTokenBudget: number;
+    tokens7d: number;
+    estimatedUsd7d: number;
+  };
+  subtraction: {
+    totalBloatItems: number;
+    protectedBoundariesCount: number;
+  };
+  skills: {
+    crystallizedCount: number;
+    totalReuseCount: number;
+    verifiedJobCount: number;
+  };
+  snapshotPath: string | null;
+  viewCard: JarvisViewCard;
+  markdown: string;
+}

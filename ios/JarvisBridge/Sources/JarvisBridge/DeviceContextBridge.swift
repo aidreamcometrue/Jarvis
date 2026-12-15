@@ -38,13 +38,65 @@ public struct DeviceContextPayload: Codable, Sendable {
     }
 }
 
+/// Mirrors `POST /api/telemetry` so Apple Health sleep hours, workout completion,
+/// and calendar meeting density feed Jarvis's Burnout Brake natively from iOS.
+public struct LifeTelemetryPayload: Codable, Sendable {
+    public let sleepHours: Double?
+    public let workoutDone: Bool?
+    public let presenceMinutes: Int?
+    public let energyScore: Int?
+    public let workHours: Double?
+    public let meetingCount: Int?
+    public let deepWorkMinutes: Int?
+
+    public init(
+        sleepHours: Double? = nil,
+        workoutDone: Bool? = nil,
+        presenceMinutes: Int? = nil,
+        energyScore: Int? = nil,
+        workHours: Double? = nil,
+        meetingCount: Int? = nil,
+        deepWorkMinutes: Int? = nil
+    ) {
+        self.sleepHours = sleepHours
+        self.workoutDone = workoutDone
+        self.presenceMinutes = presenceMinutes
+        self.energyScore = energyScore
+        self.workHours = workHours
+        self.meetingCount = meetingCount
+        self.deepWorkMinutes = deepWorkMinutes
+    }
+}
+
+public struct BalanceSummary: Codable, Sendable {
+    public let mode: String
+    public let burnoutBrakeActive: Bool
+    public let workLoadScore: Int
+    public let lifeVitalityScore: Int
+    public let headline: String
+    public let guidance: String
+}
+
+public struct BalanceSyncResponse: Codable, Sendable {
+    public let ok: Bool
+    public let balance: BalanceSummary
+}
+
+public struct HealthStatusResponse: Codable, Sendable {
+    public let ok: Bool
+    public let service: String
+    public let version: String
+    public let llmProvider: String
+    public let llmModel: String
+}
+
 public enum JarvisBridgeError: Error, Sendable {
     case invalidEndpoint
     case httpFailure(statusCode: Int)
 }
 
-/// Lightweight native Swift client for syncing iOS device state into Jarvis.
-/// Designed to be invoked from iOS App Intents, Focus Filters, or Widget Extensions.
+/// Lightweight native Swift 6 client for syncing iOS device context and Apple Health
+/// life telemetry into Jarvis. Designed for App Intents, Focus Filters, and Shortcuts.
 public actor JarvisContextClient {
     private let baseURL: URL
     private let apiToken: String?
@@ -56,23 +108,46 @@ public actor JarvisContextClient {
         self.session = session
     }
 
-    public func syncContext(_ payload: DeviceContextPayload) async throws {
-        guard let url = URL(string: "/api/context", relativeTo: baseURL) else {
+    private func makeRequest(path: String, method: String, body: Data? = nil) throws -> URLRequest {
+        guard let url = URL(string: path, relativeTo: baseURL) else {
             throw JarvisBridgeError.invalidEndpoint
         }
-
         var request = URLRequest(url: url)
-        request.httpMethod = "POST"
+        request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token = apiToken, !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
-        request.httpBody = try JSONEncoder().encode(payload)
+        request.httpBody = body
+        return request
+    }
 
-        let (_, response) = try await session.data(for: request)
+    private func execute(_ request: URLRequest) async throws -> Data {
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? -1
             throw JarvisBridgeError.httpFailure(statusCode: code)
         }
+        return data
+    }
+
+    public func syncContext(_ payload: DeviceContextPayload) async throws {
+        let body = try JSONEncoder().encode(payload)
+        let request = try makeRequest(path: "/api/context", method: "POST", body: body)
+        _ = try await execute(request)
+    }
+
+    /// Syncs iOS Health / Shortcuts life telemetry and returns updated Burnout Brake state.
+    public func syncLifeTelemetry(_ payload: LifeTelemetryPayload) async throws -> BalanceSyncResponse {
+        let body = try JSONEncoder().encode(payload)
+        let request = try makeRequest(path: "/api/telemetry", method: "POST", body: body)
+        let data = try await execute(request)
+        return try JSONDecoder().decode(BalanceSyncResponse.self, from: data)
+    }
+
+    public func fetchHealthStatus() async throws -> HealthStatusResponse {
+        let request = try makeRequest(path: "/api/health", method: "GET")
+        let data = try await execute(request)
+        return try JSONDecoder().decode(HealthStatusResponse.self, from: data)
     }
 }

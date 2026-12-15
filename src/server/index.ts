@@ -9,6 +9,7 @@ import { ChannelManager } from "../channels/manager.ts";
 import { loadConfig, type JarvisConfig } from "../config.ts";
 import { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark } from "../eval/benchmark.ts";
+import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts";
 import { McpToolRegistry } from "../mcp/registry.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { runRuntimeConformance } from "../runtime/conformance.ts";
@@ -122,7 +123,7 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, {
           ok: true,
           service: "jarvis-personal-agent",
-          version: "0.9.0",
+          version: JARVIS_VERSION,
           llmProvider: config.llmProvider,
           llmModel:
             config.llmProvider === "gemini"
@@ -545,6 +546,28 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, { ok: true, report });
       }
 
+      if (method === "GET" && pathname === "/api/report") {
+        const includeConf = url.searchParams.get("conformance") === "1";
+        const writeSnapshot = url.searchParams.get("save") === "1";
+        const conf = includeConf ? await runRuntimeConformance() : null;
+        const report = buildSystemHealthReport(activeStore, orchestrator, {
+          conformance: conf
+            ? { passed: conf.passed, total: conf.total, failed: conf.failed }
+            : null,
+          dailyTokenBudget: config.dailyTokenBudget,
+          writeMarkdownSnapshot: writeSnapshot,
+        });
+        if (url.searchParams.get("format") === "markdown") {
+          res.writeHead(200, {
+            "Content-Type": "text/markdown; charset=utf-8",
+            "Cache-Control": "no-store",
+          });
+          res.end(report.markdown);
+          return;
+        }
+        return sendJson(res, 200, { ok: true, report });
+      }
+
       const safeRel = pathname === "/" ? "/index.html" : pathname;
       const targetPath = path.resolve(PUBLIC_DIR, `.${safeRel}`);
       if (targetPath.startsWith(PUBLIC_DIR) && existsSync(targetPath)) {
@@ -571,7 +594,7 @@ if (isMain) {
   server.listen(config.port, config.host, async () => {
     await channels.startAll();
     const lans = getLanAddresses();
-    console.log(`\nJarvis Personal Agent v0.9 running (${config.llmProvider}${config.llmProvider === "gemini" ? `:${config.geminiModel}` : ""} mode)`);
+    console.log(`\nJarvis Personal Agent v${JARVIS_VERSION} running (${config.llmProvider}${config.llmProvider === "gemini" ? `:${config.geminiModel}` : ""} mode)`);
     console.log(`  Local  : http://localhost:${config.port}`);
     for (const ip of lans) {
       console.log(`  iPhone : http://${ip}:${config.port}  (Safari -> Share -> Add to Home Screen)`);
