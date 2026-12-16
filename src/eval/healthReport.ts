@@ -8,7 +8,7 @@ import { JarvisStore } from "../storage/db.ts";
 import type { JarvisViewCard, SystemHealthReport } from "../types.ts";
 import { runSilenceBenchmark } from "./benchmark.ts";
 
-export const JARVIS_VERSION = "1.0.0";
+export const JARVIS_VERSION = "1.1.0";
 
 function formatLocalDate(d: Date): string {
   const yyyy = d.getFullYear();
@@ -58,7 +58,7 @@ export function buildSystemHealthReport(
     : "skipped (pass conformance=1 for full run)";
 
   const markdown = [
-    `# Jarvis V1.0 Health & Evaluation Report (${dateStr})`,
+    `# Jarvis V${JARVIS_VERSION} Health & Evaluation Report (${dateStr})`,
     "",
     `- **Generated At**: \`${generatedAt}\``,
     `- **Version**: \`${JARVIS_VERSION}\``,

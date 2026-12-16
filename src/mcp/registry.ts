@@ -164,6 +164,16 @@ export class McpToolRegistry {
         },
       },
       {
+        name: "jarvis_get_scheduler_status",
+        description:
+          "Read recent idempotent runs of the Quiet Evening Scheduler (silence-first daily consolidation).",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {},
+        },
+      },
+      {
         name: "jarvis_evaluate_interruption",
         description:
           "Ask Jarvis's Anti-Disturbance Engine whether an external agent is allowed to interrupt the user right now.",
@@ -306,6 +316,10 @@ export class McpToolRegistry {
           conformance: null,
           writeMarkdownSnapshot: false,
         });
+        break;
+      }
+      case "jarvis_get_scheduler_status": {
+        data = { recentRuns: this.store.listSchedulerRuns(7) };
         break;
       }
       case "jarvis_evaluate_interruption": {

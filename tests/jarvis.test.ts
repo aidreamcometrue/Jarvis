@@ -368,7 +368,7 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
         };
       };
       assert.equal(reportJson.ok, true);
-      assert.equal(reportJson.report.version, "1.0.0");
+      assert.equal(reportJson.report.version, "1.1.0");
       assert.equal(reportJson.report.benchmark.totalCases, 50);
       assert.equal(reportJson.report.benchmark.falsePositiveInterruptionRate, 0);
       assert.ok(reportJson.report.skills.crystallizedCount >= 1);
@@ -378,7 +378,28 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       assert.equal(reportMdRes.status, 200);
       assert.ok(reportMdRes.headers.get("content-type")?.includes("text/markdown"));
       const reportMd = await reportMdRes.text();
-      assert.ok(reportMd.includes("Jarvis V1.0 Health & Evaluation Report"));
+      assert.ok(reportMd.includes("Health & Evaluation Report"));
+
+      // V1.1 Quiet Evening Scheduler status & force tick endpoint
+      const schedStatusRes = await fetch(`${base}/api/scheduler`);
+      const schedStatus = (await schedStatusRes.json()) as {
+        ok: boolean;
+        scheduler: { enabled: boolean; window: string };
+      };
+      assert.equal(schedStatus.ok, true);
+      assert.ok(schedStatus.scheduler.window.includes(":"));
+
+      const schedTickRes = await fetch(`${base}/api/scheduler/tick`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ force: true }),
+      });
+      const schedTick = (await schedTickRes.json()) as {
+        ok: boolean;
+        result: { diaryWritten: boolean; outcome: string };
+      };
+      assert.equal(schedTick.ok, true);
+      assert.equal(schedTick.result.diaryWritten, true);
 
       const iosTelRes = await fetch(`${base}/api/telemetry`, {
         method: "POST",
@@ -627,10 +648,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 18 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 20 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 18);
+    assert.equal(report.total, 20);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 18);
+    assert.equal(report.passed, 20);
   });
 });

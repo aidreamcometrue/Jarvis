@@ -6,12 +6,13 @@ import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import { loadConfig } from "../config.ts";
 import { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark } from "../eval/benchmark.ts";
-import { buildSystemHealthReport } from "../eval/healthReport.ts";
+import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts";
 import { verifyJobEvidence } from "../jobs/backgroundRunner.ts";
 import { FinOpsRouter } from "../llm/finopsRouter.ts";
 import { McpToolRegistry } from "../mcp/registry.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { JarvisStore } from "../storage/db.ts";
+import { QuietEveningScheduler } from "./quietScheduler.ts";
 
 export interface ConformanceCheckResult {
   id: string;
@@ -475,7 +476,7 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       detail: `cases=${bench.totalCases}, exact=${(bench.exactMatchAccuracy * 100).toFixed(1)}%, fpir=${(bench.falsePositiveInterruptionRate * 100).toFixed(1)}%, critMiss=${bench.criticalMissCount}`,
     });
 
-    // C17: V1.0 End-to-End System Health & Eval Report Exporter + Markdown Snapshot Integrity
+    // C17: End-to-End System Health & Eval Report Exporter + Markdown Snapshot Integrity
     const healthReport = buildSystemHealthReport(store, orch, {
       conformance: null,
       dailyTokenBudget: config.dailyTokenBudget,
@@ -485,10 +486,10 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       Boolean(healthReport.snapshotPath) &&
       existsSync(healthReport.snapshotPath!) &&
       readFileSync(healthReport.snapshotPath!, "utf8").includes(
-        "Jarvis V1.0 Health & Evaluation Report"
+        `Jarvis V${JARVIS_VERSION} Health & Evaluation Report`
       );
     const c17Pass =
-      healthReport.version === "1.0.0" &&
+      healthReport.version === JARVIS_VERSION &&
       healthReport.benchmark.totalCases === 50 &&
       healthReport.benchmark.falsePositiveInterruptionRate === 0 &&
       healthReport.skills.crystallizedCount >= 1 &&
@@ -497,7 +498,7 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       snapOk;
     checks.push({
       id: "C17",
-      name: "V1.0 Health & Eval Report Exporter & Snapshot Persistence",
+      name: "Health & Eval Report Exporter & Snapshot Persistence",
       pass: c17Pass,
       detail: `v=${healthReport.version}, skills=${healthReport.skills.crystallizedCount}(reuse=${healthReport.skills.totalReuseCount}), snapshot=${snapOk}`,
     });
@@ -527,6 +528,65 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       pass: c18Pass,
       detail: `mode=${brakeSnap.mode}, load=${brakeSnap.workLoadScore}, nudgeCategory=${brakeNudge.candidate?.category ?? "none"}`,
     });
+
+    // C19: QuietEveningScheduler Window Guard, Busy Deferral & Same-Day Idempotency
+    const scheduler = new QuietEveningScheduler(config, store, orch);
+    const utcToday = new Date().toISOString().slice(0, 10);
+    const afternoon = new Date();
+    afternoon.setHours(14, 0, 0, 0);
+    const evening = new Date();
+    evening.setHours(21, 40, 0, 0);
+
+    const earlyTick = await scheduler.tick(afternoon, { dateOverride: utcToday });
+    // Device is still in workout mode from C04 -> must defer without locking today's runKey
+    const busyTick = await scheduler.tick(evening, { dateOverride: utcToday });
+    store.setDeviceContext({
+      ...store.getDeviceContext(),
+      mode: "idle",
+      isFocusModeOn: false,
+      inCalendarEvent: false,
+      updatedAt: new Date().toISOString(),
+    });
+    const readyTick = await scheduler.tick(evening, { dateOverride: utcToday });
+    const dupTick = await scheduler.tick(evening, { dateOverride: utcToday });
+
+    const c19Pass =
+      earlyTick.outcome === "outside_window" &&
+      busyTick.outcome === "deferred_busy" &&
+      readyTick.outcome === "consolidated_digest_ready" &&
+      readyTick.deferredCount >= 1 &&
+      readyTick.diaryWritten &&
+      dupTick.outcome === "already_ran_today";
+    checks.push({
+      id: "C19",
+      name: "QuietEveningScheduler Window Guard, Busy Deferral & Idempotency",
+      pass: c19Pass,
+      detail: `early=${earlyTick.outcome}, busy=${busyTick.outcome}, ready=${readyTick.outcome}(def=${readyTick.deferredCount}), dup=${dupTick.outcome}`,
+    });
+
+    // C20: QuietEveningScheduler Zero-Noise Empty-Day Silence Invariant
+    const emptyTmp = mkdtempSync(path.join(os.tmpdir(), "jarvis-empty-sched-"));
+    try {
+      const emptyCfg = { ...config, dataDir: emptyTmp };
+      const emptyStore = new JarvisStore(emptyTmp);
+      const emptyOrch = new JarvisOrchestrator(emptyCfg, emptyStore);
+      const emptySched = new QuietEveningScheduler(emptyCfg, emptyStore, emptyOrch);
+      const silentTick = await emptySched.tick(evening);
+      const c20Pass =
+        silentTick.outcome === "consolidated_silent" &&
+        !silentTick.shouldNotifyUser &&
+        silentTick.diaryWritten &&
+        silentTick.proactiveTrace === null;
+      checks.push({
+        id: "C20",
+        name: "QuietEveningScheduler Zero-Noise Empty-Day Silence Invariant",
+        pass: c20Pass,
+        detail: `outcome=${silentTick.outcome}, notify=${silentTick.shouldNotifyUser}, diary=${silentTick.diaryWritten}`,
+      });
+      emptyStore.close();
+    } finally {
+      rmSync(emptyTmp, { recursive: true, force: true });
+    }
 
     store.close();
   } finally {

@@ -16,6 +16,7 @@ import type {
   PendingAsk,
   ProactiveCategory,
   ProactiveTraceRecord,
+  QuietSchedulerRun,
   WatchConcern,
 } from "../types.ts";
 
@@ -213,6 +214,14 @@ export class JarvisStore {
         steps_json TEXT NOT NULL,
         reuse_count INTEGER NOT NULL DEFAULT 0,
         markdown_path TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      -- Idempotent Quiet Evening Scheduler run ledger (V1.1)
+      CREATE TABLE IF NOT EXISTS scheduler_runs (
+        run_key TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        summary TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
     `);
@@ -1098,6 +1107,40 @@ export class JarvisStore {
       stepsSummary: JSON.parse(String(r.steps_json)),
       reuseCount: Number(r.reuse_count),
       markdownPath: String(r.markdown_path),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  public getSchedulerRun(runKey: string): QuietSchedulerRun | null {
+    const row = this.db
+      .prepare(`SELECT * FROM scheduler_runs WHERE run_key = ?`)
+      .get(runKey) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    return {
+      runKey: String(row.run_key),
+      status: row.status as QuietSchedulerRun["status"],
+      summary: String(row.summary),
+      createdAt: String(row.created_at),
+    };
+  }
+
+  public saveSchedulerRun(run: QuietSchedulerRun): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO scheduler_runs (run_key, status, summary, created_at)
+         VALUES (?, ?, ?, ?)`
+      )
+      .run(run.runKey, run.status, run.summary, run.createdAt);
+  }
+
+  public listSchedulerRuns(limit = 10): QuietSchedulerRun[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM scheduler_runs ORDER BY created_at DESC LIMIT ?`)
+      .all(limit) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      runKey: String(r.run_key),
+      status: r.status as QuietSchedulerRun["status"],
+      summary: String(r.summary),
       createdAt: String(r.created_at),
     }));
   }

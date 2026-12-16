@@ -13,6 +13,7 @@ import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts
 import { McpToolRegistry } from "../mcp/registry.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { runRuntimeConformance } from "../runtime/conformance.ts";
+import { QuietEveningScheduler } from "../runtime/quietScheduler.ts";
 import { JarvisStore } from "../storage/db.ts";
 import { buildBalanceViewCard, buildPendingAskViewCard } from "../views/mobileCard.ts";
 import type {
@@ -80,11 +81,20 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
   orchestrator: JarvisOrchestrator;
   channels: ChannelManager;
   mcp: McpToolRegistry;
+  scheduler: QuietEveningScheduler;
 } {
   const activeStore = store ?? new JarvisStore(config.dataDir);
   const orchestrator = new JarvisOrchestrator(config, activeStore);
   const channels = new ChannelManager(config, activeStore, orchestrator);
   const mcp = new McpToolRegistry(activeStore, orchestrator);
+  const scheduler = new QuietEveningScheduler(
+    config,
+    activeStore,
+    orchestrator,
+    async (trace) => {
+      await channels.dispatchIfAllowed(trace);
+    }
+  );
 
   if (activeStore.getActiveFacts().length === 0 && activeStore.getRecentMessages(1).length === 0) {
     orchestrator.getMemoryEngine().recordFact({
@@ -168,6 +178,7 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
           jobs: activeStore.listBackgroundJobs(15),
           subtraction: orchestrator.getSubtractionCurator().audit(),
           skills: activeStore.listCrystallizedSkills(20),
+          scheduler: scheduler.getStatus(),
           mcpTools: mcp.listTools(),
           llm: {
             provider: config.llmProvider,
@@ -546,6 +557,20 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, { ok: true, report });
       }
 
+      if (method === "GET" && pathname === "/api/scheduler") {
+        return sendJson(res, 200, { ok: true, scheduler: scheduler.getStatus() });
+      }
+
+      if (method === "POST" && pathname === "/api/scheduler/tick") {
+        const body = await readBody(req);
+        const nowDate = typeof body.nowIso === "string" ? new Date(body.nowIso) : new Date();
+        const result = await scheduler.tick(nowDate, {
+          force: Boolean(body.force),
+          dateOverride: typeof body.date === "string" ? body.date : undefined,
+        });
+        return sendJson(res, 200, { ok: true, result, scheduler: scheduler.getStatus() });
+      }
+
       if (method === "GET" && pathname === "/api/report") {
         const includeConf = url.searchParams.get("conformance") === "1";
         const writeSnapshot = url.searchParams.get("save") === "1";
@@ -584,21 +609,26 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
     }
   });
 
-  return { server, store: activeStore, orchestrator, channels, mcp };
+  return { server, store: activeStore, orchestrator, channels, mcp, scheduler };
 }
 
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
   const config = loadConfig();
-  const { server, channels } = createJarvisServer(config);
+  const { server, channels, scheduler } = createJarvisServer(config);
   server.listen(config.port, config.host, async () => {
     await channels.startAll();
+    scheduler.start();
     const lans = getLanAddresses();
     console.log(`\nJarvis Personal Agent v${JARVIS_VERSION} running (${config.llmProvider}${config.llmProvider === "gemini" ? `:${config.geminiModel}` : ""} mode)`);
     console.log(`  Local  : http://localhost:${config.port}`);
     for (const ip of lans) {
       console.log(`  iPhone : http://${ip}:${config.port}  (Safari -> Share -> Add to Home Screen)`);
     }
+    const sched = scheduler.getStatus();
+    console.log(
+      `  Quiet Scheduler: ${sched.enabled ? `ACTIVE (window ${sched.window})` : "disabled"}`
+    );
     for (const ch of channels.getStatuses()) {
       console.log(
         `  Channel [${ch.name}]: ${ch.enabled ? `ACTIVE (${ch.mode})` : "disabled (configure in .env)"}`
@@ -608,6 +638,7 @@ if (isMain) {
   });
 
   const shutdown = async () => {
+    scheduler.stop();
     await channels.stopAll();
     server.close();
     process.exit(0);

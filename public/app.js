@@ -15,6 +15,7 @@ const state = {
   jobs: [],
   subtraction: null,
   skills: [],
+  scheduler: null,
   llm: null,
   bench: null,
 };
@@ -51,6 +52,7 @@ async function refreshState() {
   state.jobs = data.jobs || [];
   state.subtraction = data.subtraction || null;
   state.skills = data.skills || [];
+  state.scheduler = data.scheduler || null;
   state.llm = data.llm;
 
   $("#modeSelect").value = state.context.mode;
@@ -308,6 +310,8 @@ function renderDiaryAndProfile() {
   const dig = state.digest;
   if (digestBox && dig) {
     const items = (dig.buckets || []).flatMap((b) => b.items);
+    const sched = state.scheduler;
+    const latestRun = sched && sched.recentRuns && sched.recentRuns[0];
     digestBox.innerHTML = `
       <div class="card">
         <div class="card-header">
@@ -325,8 +329,26 @@ function renderDiaryAndProfile() {
                 )
                 .join("")
         }
+        ${
+          sched
+            ? `<div class="muted mono" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                 <span>静默调度窗 ${escapeHtml(sched.window)}${latestRun ? ` · 最近: ${escapeHtml(latestRun.status)}` : ""}</span>
+                 <button id="tickSchedBtn" class="ghost-btn">立即静默整合</button>
+               </div>`
+            : ""
+        }
       </div>
     `;
+    const tickBtn = $("#tickSchedBtn");
+    if (tickBtn) {
+      tickBtn.addEventListener("click", async () => {
+        await api("/api/scheduler/tick", {
+          method: "POST",
+          body: JSON.stringify({ force: true }),
+        });
+        await refreshState();
+      });
+    }
   }
 
   const subtractionBox = $("#subtractionBox");

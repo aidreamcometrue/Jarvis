@@ -23,6 +23,10 @@ export interface JarvisConfig {
   quietStartHour: number;
   quietEndHour: number;
   utilityThreshold: number;
+  // In-Process Quiet Evening Scheduler (V1.1)
+  schedulerEnabled: boolean;
+  eveningDigestHour: number;
+  eveningDigestMinute: number;
   // Mobile Chat Channel Adapters (V0.2)
   telegramBotToken: string;
   telegramApiBase: string;
@@ -96,6 +100,9 @@ export function loadConfig(cwd = process.cwd()): JarvisConfig {
     quietStartHour: Number(process.env.JARVIS_QUIET_START_HOUR || 23),
     quietEndHour: Number(process.env.JARVIS_QUIET_END_HOUR || 8),
     utilityThreshold: Number(process.env.JARVIS_UTILITY_THRESHOLD || 0.22),
+    schedulerEnabled: process.env.JARVIS_SCHEDULER_ENABLED !== "false",
+    eveningDigestHour: Number(process.env.JARVIS_EVENING_DIGEST_HOUR || 21),
+    eveningDigestMinute: Number(process.env.JARVIS_EVENING_DIGEST_MINUTE || 30),
     telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || "",
     telegramApiBase: (process.env.TELEGRAM_API_BASE || "https://api.telegram.org").replace(/\/+$/, ""),
     telegramAllowedChatIds: splitCsv(process.env.TELEGRAM_ALLOWED_CHAT_IDS),

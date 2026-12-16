@@ -64,7 +64,8 @@ export async function handleChannelInput(
         "/weekly — 查看近 7 日生活×工作与 FinOps 周度复盘",
         "/profile — 查看动态衰减用户画像",
         "/bench — 实跑 50 场景防打扰 Silence Benchmark",
-        "/report — 导出 V1.0 端到端健康与评测总卡（含 18 项铁律 + 50 场景 + FinOps）",
+        "/report — 导出 V1.1 端到端健康与评测总卡（含 20 项铁律 + 50 场景 + FinOps）",
+        "/scheduler — 查看晚间静默调度器窗口与近期自动整合记录",
         "/test_push — 触发一次真实主动触达门控测试（放行则带反馈按钮）",
       ].join("\n"),
     };
@@ -304,6 +305,19 @@ export async function handleChannelInput(
       writeMarkdownSnapshot: false,
     });
     return { replyText: report.viewCard.fallback };
+  }
+
+  if (trimmed === "/scheduler") {
+    const hh = String(config.eveningDigestHour).padStart(2, "0");
+    const mm = String(config.eveningDigestMinute).padStart(2, "0");
+    const runs = store.listSchedulerRuns(5);
+    const lines = [
+      `🌙 晚间静默调度器：${config.schedulerEnabled ? "已开启" : "已关闭"}（窗口 ${hh}:${mm} - ${config.quietStartHour}:00）`,
+      runs.length === 0
+        ? "暂无自动整合记录（空日静默归档，绝不无效推送）。"
+        : runs.map((r) => `- [${r.status}] ${r.runKey}: ${r.summary}`).join("\n"),
+    ];
+    return { replyText: lines.join("\n") };
   }
 
   if (trimmed === "/bench") {

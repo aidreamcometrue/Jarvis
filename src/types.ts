@@ -442,3 +442,27 @@ export interface SystemHealthReport {
   viewCard: JarvisViewCard;
   markdown: string;
 }
+
+export interface QuietSchedulerRun {
+  runKey: string;
+  status: "consolidated_silent" | "consolidated_digest_ready";
+  summary: string;
+  createdAt: string;
+}
+
+export interface QuietSchedulerTickResult {
+  runKey: string;
+  date: string;
+  outcome:
+    | "outside_window"
+    | "deferred_busy"
+    | "already_ran_today"
+    | "consolidated_silent"
+    | "consolidated_digest_ready";
+  shouldNotifyUser: boolean;
+  deferredCount: number;
+  bloatCount: number;
+  diaryWritten: boolean;
+  proactiveTrace: ProactiveTraceRecord | null;
+  summary: string;
+}
