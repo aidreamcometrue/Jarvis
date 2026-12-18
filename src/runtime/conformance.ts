@@ -10,9 +10,11 @@ import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts
 import { verifyJobEvidence } from "../jobs/backgroundRunner.ts";
 import { FinOpsRouter } from "../llm/finopsRouter.ts";
 import { McpToolRegistry } from "../mcp/registry.ts";
+import { DiaryMemoryEngine } from "../memory/diaryMemory.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { JarvisStore } from "../storage/db.ts";
 import { buildPortableBackupBundle, computeBundleSha256 } from "../storage/exporter.ts";
+import { importPortableBackupBundle } from "../storage/importer.ts";
 import { QuietEveningScheduler } from "./quietScheduler.ts";
 
 export interface ConformanceCheckResult {
@@ -642,6 +644,117 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       pass: c22Pass,
       detail: `categories=${bench.categoryBreakdown.length}, sum=${sumCases}, promoNotify=${promoStat?.notify ?? -1}`,
     });
+
+    // C23 & C24: Fail-Closed Tamper Rejection + Cross-Machine Portable Restore & Path-Traversal Defense
+    const restoreTmp = mkdtempSync(path.join(os.tmpdir(), "jarvis-restore-"));
+    try {
+      const restoreStore = new JarvisStore(restoreTmp);
+      const restoreMemory = new DiaryMemoryEngine(restoreStore);
+
+      // C23: Tampered payload must be rejected Fail-Closed before writing any row
+      const tampered = JSON.parse(JSON.stringify(privBundle));
+      if (tampered.payload.activeFacts.length > 0) {
+        tampered.payload.activeFacts[0].factValue = "TAMPERED_MALICIOUS_VALUE";
+      } else {
+        tampered.payload.diaries.push({ date: "2026-01-01" });
+      }
+      let tamperBlocked = false;
+      try {
+        importPortableBackupBundle(tampered, restoreStore, restoreMemory);
+      } catch (err) {
+        tamperBlocked = err instanceof Error && err.message.includes("integrity_mismatch");
+      }
+      const c23Pass = tamperBlocked && restoreStore.getActiveFacts().length === 0;
+      checks.push({
+        id: "C23",
+        name: "Portable Import Fail-Closed SHA-256 Anti-Tamper Gate",
+        pass: c23Pass,
+        detail: `tamperBlocked=${tamperBlocked}, zeroPartialWrites=${restoreStore.getActiveFacts().length === 0}`,
+      });
+
+      // C24: Authentic cross-machine restore, skill path re-anchoring, idempotency & path-traversal defense
+      const firstRestore = importPortableBackupBundle(privBundle, restoreStore, restoreMemory);
+      const secondRestore = importPortableBackupBundle(privBundle, restoreStore, restoreMemory);
+      const restoredSkills = restoreStore.listCrystallizedSkills();
+      const reAnchoredOk =
+        restoredSkills.length >= 1 &&
+        restoredSkills[0].markdownPath.startsWith(restoreTmp) &&
+        existsSync(restoredSkills[0].markdownPath);
+      const userMdRestored = existsSync(path.join(restoreTmp, "memory", "user.md"));
+
+      // Forge a valid-SHA bundle containing path-traversal filenames -> must be rejected cleanly
+      const traversalPayload = {
+        activeFacts: [],
+        diaries: [
+          {
+            date: "../../evil-diary",
+            moodTone: "calm",
+            summary: "bad",
+            helpedWith: [],
+            heldBackCount: 0,
+            heldBackHighlights: [],
+            feedbackLessons: [],
+            tomorrowAdjustment: "",
+            markdown: "bad",
+            createdAt: new Date().toISOString(),
+          },
+        ],
+        commitments: [],
+        concerns: [],
+        skills: [
+          {
+            id: "skl_bad",
+            slug: "../../evil-skill",
+            title: "bad",
+            domain: "work" as const,
+            sourceJobId: "job_bad",
+            stepsSummary: [],
+            reuseCount: 0,
+            markdownPath: "/etc/passwd",
+            markdownContent: "bad",
+            createdAt: new Date().toISOString(),
+          },
+        ],
+        schedulerRuns: [],
+      };
+      const traversalBundle = {
+        schemaVersion: "jarvis.bundle.v1" as const,
+        appVersion: JARVIS_VERSION,
+        exportedAt: new Date().toISOString(),
+        scope: "personal_private" as const,
+        policySummary: privBundle.policySummary,
+        counts: {
+          activeFacts: 0,
+          diaries: 1,
+          commitments: 0,
+          concerns: 0,
+          skills: 1,
+          schedulerRuns: 0,
+        },
+        payload: traversalPayload,
+        integritySha256: computeBundleSha256(traversalPayload),
+      };
+      const traversalRes = importPortableBackupBundle(traversalBundle, restoreStore, restoreMemory);
+
+      const c24Pass =
+        firstRestore.imported.facts >= 1 &&
+        firstRestore.imported.skills >= 1 &&
+        secondRestore.imported.facts === 0 &&
+        secondRestore.imported.skippedDuplicateFacts === firstRestore.imported.facts &&
+        reAnchoredOk &&
+        userMdRestored &&
+        traversalRes.rejectedUnsafePaths === 2;
+      checks.push({
+        id: "C24",
+        name: "Cross-Machine Portable Restore, Re-Anchoring & Path-Traversal Defense",
+        pass: c24Pass,
+        detail: `restoredFacts=${firstRestore.imported.facts}, idempotentSkip=${secondRestore.imported.skippedDuplicateFacts}, reAnchored=${reAnchoredOk}, blockedTraversal=${traversalRes.rejectedUnsafePaths}`,
+      });
+
+      restoreStore.close();
+    } finally {
+      rmSync(restoreTmp, { recursive: true, force: true });
+    }
 
     store.close();
   } finally {

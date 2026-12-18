@@ -506,3 +506,19 @@ export interface PortableBackupBundle {
   };
   integritySha256: string;
 }
+
+export interface PortableImportReport {
+  bundleVersion: string;
+  scope: "personal_private" | "work_outbound";
+  integritySha256: string;
+  imported: {
+    facts: number;
+    skippedDuplicateFacts: number;
+    diaries: number;
+    commitments: number;
+    concerns: number;
+    skills: number;
+    schedulerRuns: number;
+  };
+  rejectedUnsafePaths: number;
+}

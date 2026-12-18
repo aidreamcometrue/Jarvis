@@ -1,5 +1,7 @@
 # Jarvis · Mobile-First Low-Disturbance Personal Agent
 
+[![Jarvis CI](https://github.com/aidreamcometrue/Jarvis/actions/workflows/ci.yml/badge.svg)](https://github.com/aidreamcometrue/Jarvis/actions/workflows/ci.yml)
+
 > **Single Front-Door Persona · Gemini 4 Interactions/Decisions API · Dual-Domain Life×Work Balance · AdTech-Inspired Anti-Disturbance · Daily Persona Diary · iPhone PWA + Telegram/Feishu Bot**
 
 Jarvis 是一个面向手机端日常使用的个人智能体框架。它不追求堆砌花哨的多角色群聊或无休止的推送提醒，而是聚焦 2026–2027 年 Personal Agent 最难的三个生产问题：**减少用户打扰（Anti-Disturbance）**、**可审计的记忆衰减与日记反思（Persona Diary）**，以及**单一前台人格隐藏后台多 Worker 复杂度（Single Front-Door Persona）**。
@@ -55,14 +57,15 @@ npm start
 # 2. 运行 50 场景防打扰 Silence Benchmark
 npm run bench
 
-# 3. 运行 22 项 Runtime Conformance 铁律、零依赖安全体检与全量测试
+# 3. 运行 24 项 Runtime Conformance 铁律、零依赖安全体检与全量测试
 npm run audit
 npm run conformance
 npm test
 
-# 4. 一键导出 V1.2 系统健康报告与脱敏 SHA-256 个人记忆备份
+# 4. 一键导出 V1.3 系统健康报告与脱敏 SHA-256 个人记忆备份 / 恢复
 npm run report
 npm run backup
+npm run restore -- data/backups/jarvis-backup-YYYY-MM-DD.json
 ```
 
 启动后终端会打印本机局域网地址（如 `http://192.168.x.x:8787`），用 **iPhone Safari** 打开 → 点击分享 → **「添加到主屏幕」** 即可使用。若需接入云端大模型，复制 `.env.example` 为 `.env` 填入 `OPENAI_API_KEY`（兼容 DeepSeek / OpenRouter / Ollama）或 `ANTHROPIC_API_KEY`。
@@ -74,9 +77,10 @@ iPhone 专注模式自动上报配置详见：[ios/JarvisBridge/SHORTCUTS_SETUP.
 ## 四、目录结构与每日开发日志
 
 - `src/memory/subtractionCurator.ts` — 减法整理器（V0.8 独家特性：扫描过期记忆、僵尸待办与高频静音规则，强保护红线边界，一键可逆归档防臃肿）
+- `src/storage/importer.ts` — 防篡改跨机恢复引擎（V1.3：`npm run restore` / `POST /api/import/bundle`，常量时间 SHA-256 验签 + 路径穿越拦截 + 目标机 Markdown 路径重锚定 + 幂等合并）
 - `src/storage/exporter.ts` — 个人记忆可移植备份导出器（V1.2：`npm run backup` / `GET /api/export/bundle` / `jarvis_export_portable_bundle`，零密钥泄漏 + SHA-256 校验 + `work_outbound` 公私隔离）
 - `src/runtime/quietScheduler.ts` — 内置静默晚间调度器（V1.1：按晚间空闲窗自动整合日终简报与 Persona 日记，SQLite 当日幂等防重跑，空日彻底静默零打扰）
-- `.github/workflows/ci.yml` / `scripts/audit.mjs` — GitHub Actions 全自动 CI 门禁（Node 22 零依赖审计 + 50 场景 Benchmark + 22 项 Conformance + Linux Swift 6 容器类型检查）
+- `.github/workflows/ci.yml` / `scripts/audit.mjs` — GitHub Actions 全自动 CI 门禁（Node 22 零依赖审计 + 50 场景 Benchmark + 24 项 Conformance + Linux Swift 6 容器类型检查）
 - `src/eval/healthReport.ts` — 端到端系统健康与评测报告导出器（`npm run report` / `GET /api/report` / `jarvis_export_health_report`，聚合 50 场景 Benchmark、20 项 Conformance、FinOps、减法体检与 Skill 复利）
 - `src/skills/matcher.ts` — 同域已验收 Skill 检索与复用回注器（V0.9：零依赖中英双语分词打分、公私域隔离、磁盘完整性核验与自动累计 `reuseCount`）
 - `src/skills/crystallizer.ts` — 验收入库 Skill 沉淀器（Fail-Closed 防污染门控：仅 `completed_verified` 重任务可幂等沉淀为 `data/skills/*.md`）

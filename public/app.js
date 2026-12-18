@@ -630,6 +630,35 @@ $("#consolidateBtn").addEventListener("click", async () => {
   await refreshState();
 });
 
+$("#importBundleBtn")?.addEventListener("click", () => {
+  $("#importBundleFile")?.click();
+});
+
+$("#importBundleFile")?.addEventListener("change", async (e) => {
+  const input = e.target;
+  const file = input.files && input.files[0];
+  if (!file) return;
+  input.value = "";
+  try {
+    const parsed = JSON.parse(await file.text());
+    const res = await api("/api/import/bundle", {
+      method: "POST",
+      body: JSON.stringify(parsed),
+    });
+    if (!res.ok) {
+      alert(`导入被拒绝（防篡改校验证未通过）：${res.error}`);
+      return;
+    }
+    const imp = res.report.imported;
+    alert(
+      `SHA-256 校验通过并恢复完成：画像 +${imp.facts}（跳过重复 ${imp.skippedDuplicateFacts}）、日记 ${imp.diaries}、承诺 ${imp.commitments}、Skill ${imp.skills}`
+    );
+    await refreshState();
+  } catch (err) {
+    alert(`JSON 解析失败：${err instanceof Error ? err.message : String(err)}`);
+  }
+});
+
 $("#runBenchBtn").addEventListener("click", async () => {
   const data = await api("/api/benchmark");
   if (data.ok) renderBenchmark(data.report);

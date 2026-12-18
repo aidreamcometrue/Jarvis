@@ -368,7 +368,7 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
         };
       };
       assert.equal(reportJson.ok, true);
-      assert.equal(reportJson.report.version, "1.2.0");
+      assert.equal(reportJson.report.version, "1.3.0");
       assert.equal(reportJson.report.benchmark.totalCases, 50);
       assert.equal(reportJson.report.benchmark.falsePositiveInterruptionRate, 0);
       assert.ok(reportJson.report.skills.crystallizedCount >= 1);
@@ -399,6 +399,32 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       assert.equal(bundleWork.ok, true);
       assert.equal(bundleWork.bundle.payload.diaries.length, 0);
       assert.ok(bundleWork.bundle.payload.commitments.every((c) => c.domain === "work"));
+
+      // V1.3 Tamper-Proof Import API: reject tampered bundle (400), accept authentic bundle (200 idempotent)
+      const tamperedPayload = JSON.parse(JSON.stringify(bundlePriv.bundle));
+      tamperedPayload.payload.commitments.push({ id: "fake" });
+      const badImportRes = await fetch(`${base}/api/import/bundle`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(tamperedPayload),
+      });
+      assert.equal(badImportRes.status, 400);
+      const badImport = (await badImportRes.json()) as { ok: boolean; error: string };
+      assert.equal(badImport.ok, false);
+      assert.ok(badImport.error.includes("integrity_mismatch"));
+
+      const goodImportRes = await fetch(`${base}/api/import/bundle`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(bundlePriv.bundle),
+      });
+      assert.equal(goodImportRes.status, 200);
+      const goodImport = (await goodImportRes.json()) as {
+        ok: boolean;
+        report: { imported: { skippedDuplicateFacts: number; skills: number } };
+      };
+      assert.equal(goodImport.ok, true);
+      assert.ok(goodImport.report.imported.skills >= 1);
 
       // V1.1 Quiet Evening Scheduler status & force tick endpoint
       const schedStatusRes = await fetch(`${base}/api/scheduler`);
@@ -668,10 +694,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 22 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 24 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 22);
+    assert.equal(report.total, 24);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 22);
+    assert.equal(report.passed, 24);
   });
 });

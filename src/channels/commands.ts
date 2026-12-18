@@ -65,7 +65,7 @@ export async function handleChannelInput(
         "/weekly — 查看近 7 日生活×工作与 FinOps 周度复盘",
         "/profile — 查看动态衰减用户画像",
         "/bench — 实跑 50 场景防打扰 Silence Benchmark",
-        "/report — 导出 V1.2 端到端健康与评测总卡（含 22 项铁律 + 50 场景 + FinOps）",
+        "/report — 导出 V1.3 端到端健康与评测总卡（含 24 项铁律 + 50 场景 + FinOps）",
         "/scheduler — 查看晚间静默调度器窗口与近期自动整合记录",
         "/backup — 生成脱敏 SHA-256 个人记忆可移植 JSON 备份快照",
         "/test_push — 触发一次真实主动触达门控测试（放行则带反馈按钮）",

@@ -115,7 +115,11 @@
 
         <div class="section-head" style="margin-top: 20px;">
           <h2>动态衰减画像（可审阅）</h2>
-          <a href="/api/export/bundle?download=1" class="ghost-btn" style="text-decoration:none;">导出备份</a>
+          <div class="btn-row">
+            <a href="/api/export/bundle?download=1" class="ghost-btn" style="text-decoration:none;">导出备份</a>
+            <button id="importBundleBtn" class="ghost-btn" type="button">导入恢复</button>
+            <input id="importBundleFile" type="file" accept=".json,application/json" style="display:none;" />
+          </div>
         </div>
         <div id="profileList" class="card-stack"></div>
       </section>

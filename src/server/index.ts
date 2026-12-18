@@ -16,6 +16,7 @@ import { runRuntimeConformance } from "../runtime/conformance.ts";
 import { QuietEveningScheduler } from "../runtime/quietScheduler.ts";
 import { JarvisStore } from "../storage/db.ts";
 import { buildPortableBackupBundle } from "../storage/exporter.ts";
+import { importPortableBackupBundle } from "../storage/importer.ts";
 import { buildBalanceViewCard, buildPendingAskViewCard } from "../views/mobileCard.ts";
 import type {
   DeviceActivityMode,
@@ -609,6 +610,22 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
           return;
         }
         return sendJson(res, 200, { ok: true, bundle });
+      }
+
+      if (method === "POST" && pathname === "/api/import/bundle") {
+        const body = await readBody(req);
+        const raw = body.bundle ?? body;
+        try {
+          const report = importPortableBackupBundle(
+            raw,
+            activeStore,
+            orchestrator.getMemoryEngine()
+          );
+          return sendJson(res, 200, { ok: true, report });
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          return sendJson(res, 400, { ok: false, error: msg });
+        }
       }
 
       const safeRel = pathname === "/" ? "/index.html" : pathname;
