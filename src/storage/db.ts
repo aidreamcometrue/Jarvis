@@ -31,6 +31,7 @@ export class JarvisStore {
     mkdirSync(path.join(dataDir, "jobs"), { recursive: true });
     mkdirSync(path.join(dataDir, "skills"), { recursive: true });
     mkdirSync(path.join(dataDir, "reports"), { recursive: true });
+    mkdirSync(path.join(dataDir, "backups"), { recursive: true });
     const dbPath = dbFileName === ":memory:" ? ":memory:" : path.join(dataDir, dbFileName);
     this.db = new DatabaseSync(dbPath);
     this.initSchema();

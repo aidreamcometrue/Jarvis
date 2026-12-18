@@ -12,6 +12,7 @@ import { FinOpsRouter } from "../llm/finopsRouter.ts";
 import { McpToolRegistry } from "../mcp/registry.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { JarvisStore } from "../storage/db.ts";
+import { buildPortableBackupBundle, computeBundleSha256 } from "../storage/exporter.ts";
 import { QuietEveningScheduler } from "./quietScheduler.ts";
 
 export interface ConformanceCheckResult {
@@ -587,6 +588,60 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
     } finally {
       rmSync(emptyTmp, { recursive: true, force: true });
     }
+
+    // C21: Portable Backup Bundle SHA-256 Integrity, Secret Stripping & Privacy Firewall
+    const secretCfg = {
+      ...config,
+      apiToken: "fake-bearer-888",
+      geminiApiKey: "fake-secret-key-999",
+      telegramBotToken: "fake-tg-777",
+    };
+    const privBundle = buildPortableBackupBundle(secretCfg, store, "personal_private");
+    const workBundle = buildPortableBackupBundle(secretCfg, store, "work_outbound");
+    const privJson = JSON.stringify(privBundle);
+    const shaValid =
+      privBundle.integritySha256.length === 64 &&
+      privBundle.integritySha256 === computeBundleSha256(privBundle.payload);
+    const secretsStripped =
+      !privJson.includes("fake-secret-key-999") &&
+      !privJson.includes("fake-bearer-888") &&
+      !privJson.includes("fake-tg-777");
+    const workIsolated =
+      workBundle.payload.diaries.length === 0 &&
+      workBundle.payload.commitments.every((c) => c.domain === "work") &&
+      workBundle.payload.skills.every((s) => s.domain === "work") &&
+      workBundle.payload.concerns.every((c) => c.domain === "work");
+    const c21Pass =
+      privBundle.schemaVersion === "jarvis.bundle.v1" &&
+      shaValid &&
+      secretsStripped &&
+      privBundle.payload.skills.length >= 1 &&
+      Boolean(privBundle.payload.skills[0].markdownContent?.includes("# Crystallized Skill")) &&
+      workIsolated;
+    checks.push({
+      id: "C21",
+      name: "Portable Backup SHA-256 Integrity, Secret Stripping & Privacy Scope",
+      pass: c21Pass,
+      detail: `shaValid=${shaValid}, secretsStripped=${secretsStripped}, workIsolated=${workIsolated}, skills=${privBundle.counts.skills}`,
+    });
+
+    // C22: Silence Benchmark Category Breakdown Consistency & Zero-Promo-Notify
+    const sumCases = bench.categoryBreakdown.reduce((acc, c) => acc + c.total, 0);
+    const promoStat = bench.categoryBreakdown.find((c) => c.category === "promo_noise");
+    const healthStat = bench.categoryBreakdown.find((c) => c.category === "health_safety");
+    const c22Pass =
+      sumCases === 50 &&
+      Boolean(promoStat) &&
+      promoStat!.notify === 0 &&
+      promoStat!.suppressSilent === promoStat!.total &&
+      Boolean(healthStat) &&
+      healthStat!.notify >= 1;
+    checks.push({
+      id: "C22",
+      name: "Silence Benchmark Category Breakdown Consistency & Zero-Promo-Notify",
+      pass: c22Pass,
+      detail: `categories=${bench.categoryBreakdown.length}, sum=${sumCases}, promoNotify=${promoStat?.notify ?? -1}`,
+    });
 
     store.close();
   } finally {

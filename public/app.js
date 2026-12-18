@@ -481,20 +481,52 @@ function renderBenchmark(report) {
     </div>
   `;
 
-  $("#benchDetails").innerHTML = report.results
-    .slice(0, 8)
-    .map(
-      (r) => `
-      <div class="card">
-        <div class="card-header">
-          <span>${r.pass ? "✅" : "❌"} <strong>[${r.id}] ${escapeHtml(r.name)}</strong></span>
-          <span class="badge ${r.actual}">${r.actual}</span>
+  const breakdownHtml =
+    Array.isArray(report.categoryBreakdown) && report.categoryBreakdown.length > 0
+      ? `<div class="card">
+           <div class="card-header">
+             <strong>各类别拦截 / 延后 / 放行分布（${report.totalCases} 场景）</strong>
+             <span class="badge notify">0 误打扰</span>
+           </div>
+           ${report.categoryBreakdown
+             .map((c) => {
+               const nPct = Math.round((c.notify / Math.max(1, c.total)) * 100);
+               const dPct = Math.round((c.deferToDigest / Math.max(1, c.total)) * 100);
+               const sPct = Math.max(0, 100 - nPct - dPct);
+               return `
+                 <div style="margin-top:8px;">
+                   <div class="mono muted" style="display:flex;justify-content:space-between;font-size:12px;">
+                     <span>${escapeHtml(c.category)} (${c.total})</span>
+                     <span>放行 ${c.notify} · 延后 ${c.deferToDigest} · 静默 ${c.suppressSilent}</span>
+                   </div>
+                   <div style="display:flex;height:6px;border-radius:4px;overflow:hidden;margin-top:4px;background:var(--border);">
+                     <div style="width:${nPct}%;background:var(--ok);"></div>
+                     <div style="width:${dPct}%;background:#f59e0b;"></div>
+                     <div style="width:${sPct}%;background:#64748b;"></div>
+                   </div>
+                 </div>
+               `;
+             })
+             .join("")}
+         </div>`
+      : "";
+
+  $("#benchDetails").innerHTML =
+    breakdownHtml +
+    report.results
+      .slice(0, 8)
+      .map(
+        (r) => `
+        <div class="card">
+          <div class="card-header">
+            <span>${r.pass ? "✅" : "❌"} <strong>[${r.id}] ${escapeHtml(r.name)}</strong></span>
+            <span class="badge ${r.actual}">${r.actual}</span>
+          </div>
+          <div class="muted">${escapeHtml(r.reason)}</div>
         </div>
-        <div class="muted">${escapeHtml(r.reason)}</div>
-      </div>
-    `
-    )
-    .join("");
+      `
+      )
+      .join("");
 }
 
 // Event bindings

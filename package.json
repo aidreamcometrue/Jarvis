@@ -1,6 +1,6 @@
 {
   "name": "jarvis-personal-agent",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Mobile-first Personal Agent framework with Single Front-Door Persona, AdTech-inspired Anti-Disturbance Engine, Daily Persona Diary, and Silence Benchmark.",
   "type": "module",
   "engines": {
@@ -12,6 +12,7 @@
     "bench": "node --no-warnings --experimental-strip-types src/eval/benchmark.ts",
     "conformance": "node --no-warnings --experimental-strip-types src/runtime/conformance.ts",
     "report": "node --no-warnings --experimental-strip-types src/eval/healthReport.ts",
+    "backup": "node --no-warnings --experimental-strip-types src/storage/exporter.ts",
     "audit": "node scripts/audit.mjs",
     "test": "node --no-warnings --experimental-strip-types --test tests/jarvis.test.ts"
   },

@@ -6,6 +6,7 @@ import { buildSystemHealthReport } from "../eval/healthReport.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { runRuntimeConformance } from "../runtime/conformance.ts";
 import type { JarvisStore } from "../storage/db.ts";
+import { writePortableBackupSnapshot } from "../storage/exporter.ts";
 import type { DeviceActivityMode, ProactiveTraceRecord } from "../types.ts";
 
 const MODE_ALIAS: Record<string, { mode: DeviceActivityMode; label: string }> = {
@@ -64,8 +65,9 @@ export async function handleChannelInput(
         "/weekly — 查看近 7 日生活×工作与 FinOps 周度复盘",
         "/profile — 查看动态衰减用户画像",
         "/bench — 实跑 50 场景防打扰 Silence Benchmark",
-        "/report — 导出 V1.1 端到端健康与评测总卡（含 20 项铁律 + 50 场景 + FinOps）",
+        "/report — 导出 V1.2 端到端健康与评测总卡（含 22 项铁律 + 50 场景 + FinOps）",
         "/scheduler — 查看晚间静默调度器窗口与近期自动整合记录",
+        "/backup — 生成脱敏 SHA-256 个人记忆可移植 JSON 备份快照",
         "/test_push — 触发一次真实主动触达门控测试（放行则带反馈按钮）",
       ].join("\n"),
     };
@@ -318,6 +320,18 @@ export async function handleChannelInput(
         : runs.map((r) => `- [${r.status}] ${r.runKey}: ${r.summary}`).join("\n"),
     ];
     return { replyText: lines.join("\n") };
+  }
+
+  if (trimmed === "/backup") {
+    const { bundle, filePath } = writePortableBackupSnapshot(config, store, "personal_private");
+    return {
+      replyText: [
+        `💾 已导出脱敏可移植个人备份（${bundle.schemaVersion}）`,
+        `- 条目：画像 ${bundle.counts.activeFacts} · 日记 ${bundle.counts.diaries} · 承诺 ${bundle.counts.commitments} · Skill ${bundle.counts.skills}`,
+        `- 校验 SHA-256：${bundle.integritySha256.slice(0, 16)}…`,
+        `- 文件路径：${filePath}（已物理剥离全部密钥）`,
+      ].join("\n"),
+    };
   }
 
   if (trimmed === "/bench") {

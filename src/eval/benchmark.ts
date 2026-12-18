@@ -1,7 +1,11 @@
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../config.ts";
 import { AntiDisturbanceEngine } from "../proactive/antiDisturbance.ts";
-import type { BenchmarkReport } from "../types.ts";
+import type {
+  BenchmarkCategoryStat,
+  BenchmarkReport,
+  ProactiveCategory,
+} from "../types.ts";
 import { GOLDEN_BENCHMARK_CASES } from "./goldenDataset.ts";
 
 export function runSilenceBenchmark(): BenchmarkReport {
@@ -10,6 +14,7 @@ export function runSilenceBenchmark(): BenchmarkReport {
 
   const results: BenchmarkReport["results"] = [];
   const latencies: number[] = [];
+  const catMap = new Map<ProactiveCategory, BenchmarkCategoryStat>();
 
   let exactMatches = 0;
   let shouldNotifyTotal = 0;
@@ -26,6 +31,22 @@ export function runSilenceBenchmark(): BenchmarkReport {
     );
     const pass = trace.decision === item.expectedDecision;
     if (pass) exactMatches += 1;
+
+    let stat = catMap.get(item.candidate.category);
+    if (!stat) {
+      stat = {
+        category: item.candidate.category,
+        total: 0,
+        notify: 0,
+        deferToDigest: 0,
+        suppressSilent: 0,
+      };
+      catMap.set(item.candidate.category, stat);
+    }
+    stat.total += 1;
+    if (trace.decision === "notify") stat.notify += 1;
+    else if (trace.decision === "defer_to_digest") stat.deferToDigest += 1;
+    else stat.suppressSilent += 1;
 
     if (item.expectedDecision === "notify") {
       shouldNotifyTotal += 1;
@@ -45,6 +66,7 @@ export function runSilenceBenchmark(): BenchmarkReport {
     results.push({
       id: item.id,
       name: item.name,
+      category: item.candidate.category,
       expected: item.expectedDecision,
       actual: trace.decision,
       pass,
@@ -56,6 +78,7 @@ export function runSilenceBenchmark(): BenchmarkReport {
 
   latencies.sort((a, b) => a - b);
   const p95Idx = Math.min(latencies.length - 1, Math.floor(latencies.length * 0.95));
+  const categoryBreakdown = [...catMap.values()].sort((a, b) => b.total - a.total);
 
   return {
     timestamp: new Date().toISOString(),
@@ -70,6 +93,7 @@ export function runSilenceBenchmark(): BenchmarkReport {
     ),
     criticalMissCount,
     p95LatencyMs: latencies[p95Idx] ?? 0,
+    categoryBreakdown,
     results,
   };
 }

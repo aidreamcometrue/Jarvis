@@ -368,7 +368,7 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
         };
       };
       assert.equal(reportJson.ok, true);
-      assert.equal(reportJson.report.version, "1.1.0");
+      assert.equal(reportJson.report.version, "1.2.0");
       assert.equal(reportJson.report.benchmark.totalCases, 50);
       assert.equal(reportJson.report.benchmark.falsePositiveInterruptionRate, 0);
       assert.ok(reportJson.report.skills.crystallizedCount >= 1);
@@ -379,6 +379,26 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       assert.ok(reportMdRes.headers.get("content-type")?.includes("text/markdown"));
       const reportMd = await reportMdRes.text();
       assert.ok(reportMd.includes("Health & Evaluation Report"));
+
+      // V1.2 Portable Backup Bundle API (personal_private & work_outbound privacy firewall)
+      const bundlePrivRes = await fetch(`${base}/api/export/bundle?scope=personal_private`);
+      const bundlePriv = (await bundlePrivRes.json()) as {
+        ok: boolean;
+        bundle: { schemaVersion: string; integritySha256: string; counts: { skills: number } };
+      };
+      assert.equal(bundlePriv.ok, true);
+      assert.equal(bundlePriv.bundle.schemaVersion, "jarvis.bundle.v1");
+      assert.equal(bundlePriv.bundle.integritySha256.length, 64);
+      assert.ok(bundlePriv.bundle.counts.skills >= 1);
+
+      const bundleWorkRes = await fetch(`${base}/api/export/bundle?scope=work_outbound`);
+      const bundleWork = (await bundleWorkRes.json()) as {
+        ok: boolean;
+        bundle: { payload: { diaries: unknown[]; commitments: Array<{ domain: string }> } };
+      };
+      assert.equal(bundleWork.ok, true);
+      assert.equal(bundleWork.bundle.payload.diaries.length, 0);
+      assert.ok(bundleWork.bundle.payload.commitments.every((c) => c.domain === "work"));
 
       // V1.1 Quiet Evening Scheduler status & force tick endpoint
       const schedStatusRes = await fetch(`${base}/api/scheduler`);
@@ -648,10 +668,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 20 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 22 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 20);
+    assert.equal(report.total, 22);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 20);
+    assert.equal(report.passed, 22);
   });
 });

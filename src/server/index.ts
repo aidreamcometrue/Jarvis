@@ -15,6 +15,7 @@ import { buildEveningDigest } from "../proactive/digest.ts";
 import { runRuntimeConformance } from "../runtime/conformance.ts";
 import { QuietEveningScheduler } from "../runtime/quietScheduler.ts";
 import { JarvisStore } from "../storage/db.ts";
+import { buildPortableBackupBundle } from "../storage/exporter.ts";
 import { buildBalanceViewCard, buildPendingAskViewCard } from "../views/mobileCard.ts";
 import type {
   DeviceActivityMode,
@@ -591,6 +592,23 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
           return;
         }
         return sendJson(res, 200, { ok: true, report });
+      }
+
+      if (method === "GET" && pathname === "/api/export/bundle") {
+        const scope =
+          url.searchParams.get("scope") === "work_outbound" ? "work_outbound" : "personal_private";
+        const bundle = buildPortableBackupBundle(config, activeStore, scope);
+        if (url.searchParams.get("download") === "1") {
+          const dateTag = bundle.exportedAt.slice(0, 10);
+          res.writeHead(200, {
+            "Content-Type": "application/json; charset=utf-8",
+            "Content-Disposition": `attachment; filename="jarvis-backup-${dateTag}-${scope}.json"`,
+            "Cache-Control": "no-store",
+          });
+          res.end(JSON.stringify(bundle, null, 2));
+          return;
+        }
+        return sendJson(res, 200, { ok: true, bundle });
       }
 
       const safeRel = pathname === "/" ? "/index.html" : pathname;

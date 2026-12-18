@@ -380,6 +380,14 @@ export interface BenchmarkCase {
   criticalSafetyCase?: boolean;
 }
 
+export interface BenchmarkCategoryStat {
+  category: ProactiveCategory;
+  total: number;
+  notify: number;
+  deferToDigest: number;
+  suppressSilent: number;
+}
+
 export interface BenchmarkReport {
   timestamp: string;
   totalCases: number;
@@ -389,9 +397,11 @@ export interface BenchmarkReport {
   silenceAccuracy: number;
   criticalMissCount: number;
   p95LatencyMs: number;
+  categoryBreakdown: BenchmarkCategoryStat[];
   results: Array<{
     id: string;
     name: string;
+    category: ProactiveCategory;
     expected: ProactiveDecision;
     actual: ProactiveDecision;
     pass: boolean;
@@ -465,4 +475,34 @@ export interface QuietSchedulerTickResult {
   diaryWritten: boolean;
   proactiveTrace: ProactiveTraceRecord | null;
   summary: string;
+}
+
+export interface PortableBackupBundle {
+  schemaVersion: "jarvis.bundle.v1";
+  appVersion: string;
+  exportedAt: string;
+  scope: "personal_private" | "work_outbound";
+  policySummary: {
+    llmProvider: string;
+    dailyInterruptionBudget: number;
+    quietHours: string;
+    utilityThreshold: number;
+  };
+  counts: {
+    activeFacts: number;
+    diaries: number;
+    commitments: number;
+    concerns: number;
+    skills: number;
+    schedulerRuns: number;
+  };
+  payload: {
+    activeFacts: MemoryFact[];
+    diaries: DiaryEntry[];
+    commitments: CommitmentItem[];
+    concerns: WatchConcern[];
+    skills: Array<CrystallizedSkill & { markdownContent: string | null }>;
+    schedulerRuns: QuietSchedulerRun[];
+  };
+  integritySha256: string;
 }

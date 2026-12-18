@@ -8,8 +8,9 @@ on:
 
 jobs:
   node-verify:
-    name: Node 22 Zero-Dep Verify (Bench + Conformance + Test + Audit)
+    name: Node 22 Zero-Dep Verify (Audit + Bench + Conformance + Test + Backup)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,18 +26,21 @@ jobs:
       - name: Run 50-scenario Anti-Disturbance Silence Benchmark (0% FPIR)
         run: npm run bench
 
-      - name: Run 20-invariant Runtime Conformance Suite
+      - name: Run 22-invariant Runtime Conformance Suite
         run: npm run conformance
 
       - name: Run unit & HTTP E2E test suite
         run: npm test
 
-      - name: Export V1.1 system health report
-        run: npm run report
+      - name: Export system health report & portable backup snapshot
+        run: npm run report && npm run backup
 
   swift-bridge-verify:
-    name: Swift 6 iOS Bridge Typecheck
-    runs-on: macos-latest
+    name: Swift 6 Bridge Typecheck (Linux Swift 6 Container)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: swift:6.0-noble
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

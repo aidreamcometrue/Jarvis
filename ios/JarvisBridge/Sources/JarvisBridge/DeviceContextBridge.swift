@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Mirrors `DeviceActivityMode` in `src/types.ts` so iPhone Focus Modes,
 /// Workout sessions, and CarPlay/Driving states feed Jarvis's Anti-Disturbance Engine.
@@ -123,7 +126,22 @@ public actor JarvisContextClient {
     }
 
     private func execute(_ request: URLRequest) async throws -> Data {
+        #if canImport(FoundationNetworking)
+        let (data, response): (Data, URLResponse) = try await withCheckedThrowingContinuation { cont in
+            let task = session.dataTask(with: request) { data, response, error in
+                if let error {
+                    cont.resume(throwing: error)
+                } else if let data, let response {
+                    cont.resume(returning: (data, response))
+                } else {
+                    cont.resume(throwing: JarvisBridgeError.httpFailure(statusCode: -1))
+                }
+            }
+            task.resume()
+        }
+        #else
         let (data, response) = try await session.data(for: request)
+        #endif
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? -1
             throw JarvisBridgeError.httpFailure(statusCode: code)

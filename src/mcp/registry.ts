@@ -2,7 +2,9 @@ import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import type { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
+import { loadConfig } from "../config.ts";
 import type { JarvisStore } from "../storage/db.ts";
+import { buildPortableBackupBundle } from "../storage/exporter.ts";
 import type { ProactiveCandidate } from "../types.ts";
 
 export type ToolRiskLevel = "read_only" | "local_write" | "external_write";
@@ -174,6 +176,22 @@ export class McpToolRegistry {
         },
       },
       {
+        name: "jarvis_export_portable_bundle",
+        description:
+          "Export a secret-free, SHA-256 verified portable JSON backup bundle (enforcing work_outbound privacy firewall).",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {
+            scope: {
+              type: "string",
+              description: "Privacy scope (work_outbound strips all life data & private diaries)",
+              enum: ["personal_private", "work_outbound"],
+            },
+          },
+        },
+      },
+      {
         name: "jarvis_evaluate_interruption",
         description:
           "Ask Jarvis's Anti-Disturbance Engine whether an external agent is allowed to interrupt the user right now.",
@@ -320,6 +338,11 @@ export class McpToolRegistry {
       }
       case "jarvis_get_scheduler_status": {
         data = { recentRuns: this.store.listSchedulerRuns(7) };
+        break;
+      }
+      case "jarvis_export_portable_bundle": {
+        const scope = args.scope === "work_outbound" ? "work_outbound" : "personal_private";
+        data = buildPortableBackupBundle(loadConfig(), this.store, scope);
         break;
       }
       case "jarvis_evaluate_interruption": {
