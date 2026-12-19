@@ -1,7 +1,7 @@
 import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import type { JarvisConfig } from "../config.ts";
 import type { JarvisOrchestrator } from "../core/orchestrator.ts";
-import { runSilenceBenchmark } from "../eval/benchmark.ts";
+import { runSilenceBenchmark, runThresholdSweep } from "../eval/benchmark.ts";
 import { buildSystemHealthReport } from "../eval/healthReport.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { runRuntimeConformance } from "../runtime/conformance.ts";
@@ -65,7 +65,8 @@ export async function handleChannelInput(
         "/weekly — 查看近 7 日生活×工作与 FinOps 周度复盘",
         "/profile — 查看动态衰减用户画像",
         "/bench — 实跑 50 场景防打扰 Silence Benchmark",
-        "/report — 导出 V1.3 端到端健康与评测总卡（含 24 项铁律 + 50 场景 + FinOps）",
+        "/sweep — 扫描多组效用阈值，输出 FPIR vs 高价值命中率 Pareto 权衡表",
+        "/report — 导出 V1.4 端到端健康与评测总卡（含 26 项铁律 + 50 场景 + FinOps）",
         "/scheduler — 查看晚间静默调度器窗口与近期自动整合记录",
         "/backup — 生成脱敏 SHA-256 个人记忆可移植 JSON 备份快照",
         "/test_push — 触发一次真实主动触达门控测试（放行则带反馈按钮）",
@@ -344,6 +345,19 @@ export async function handleChannelInput(
         `- 沉默准确率: ${(r.silenceAccuracy * 100).toFixed(1)}%`,
         `- 高价值命中率: ${(r.trueValueHitRate * 100).toFixed(1)}%`,
         `- 紧急漏报: ${r.criticalMissCount} | P95: ${r.p95LatencyMs.toFixed(3)} ms`,
+      ].join("\n"),
+    };
+  }
+
+  if (trimmed === "/sweep") {
+    const s = runThresholdSweep();
+    return {
+      replyText: [
+        `📊 防打扰阈值灵敏度 Pareto 扫描（${s.totalCases} 场景 · 推荐阈值 ${s.recommendedThreshold.toFixed(2)}）`,
+        ...s.points.map(
+          (p) =>
+            `- th=${p.threshold.toFixed(2)}${p.isRecommended ? " ★" : ""}: Exact ${(p.exactMatchAccuracy * 100).toFixed(1)}% | Hit ${(p.trueValueHitRate * 100).toFixed(1)}% | FPIR ${(p.falsePositiveInterruptionRate * 100).toFixed(1)}% | 放/延/静=${p.notifyCount}/${p.deferCount}/${p.suppressCount}`
+        ),
       ].join("\n"),
     };
   }

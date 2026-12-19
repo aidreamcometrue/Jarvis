@@ -54,15 +54,16 @@ Jarvis 是一个面向手机端日常使用的个人智能体框架。它不追�
 # 1. 启动服务（不配任何 API Key 也可在离线模式完整体验全部防打扰、日记与评测功能）
 npm start
 
-# 2. 运行 50 场景防打扰 Silence Benchmark
+# 2. 运行 50 场景防打扰 Silence Benchmark 与阈值 Pareto 灵敏度扫描
 npm run bench
+npm run sweep
 
-# 3. 运行 24 项 Runtime Conformance 铁律、零依赖安全体检与全量测试
+# 3. 运行 26 项 Runtime Conformance 铁律、零依赖安全体检与全量测试
 npm run audit
 npm run conformance
 npm test
 
-# 4. 一键导出 V1.3 系统健康报告与脱敏 SHA-256 个人记忆备份 / 恢复
+# 4. 一键导出 V1.4 系统健康报告与脱敏 SHA-256 个人记忆备份 / 恢复
 npm run report
 npm run backup
 npm run restore -- data/backups/jarvis-backup-YYYY-MM-DD.json
@@ -96,8 +97,8 @@ iPhone 专注模式自动上报配置详见：[ios/JarvisBridge/SHORTCUTS_SETUP.
 - `src/proactive/antiDisturbance.ts` — 防打扰效用评分门控与硬保护规则
 - `src/memory/diaryMemory.ts` — 双时间轴指数衰减画像与 Persona 日记引擎
 - `src/core/orchestrator.ts` — Single Front-Door Persona 编排与隐形 Worker 路由
-- `src/eval/` — 50 场景黄金评测集与离线回放 Benchmark
-- `public/` — Mobile-First iPhone PWA（对话 / 平衡推进 / 日记画像 / Trace 评测四 Tab）
+- `src/eval/` — 50 场景黄金评测集、离线回放 Benchmark 与 `npm run sweep` 效用阈值 Pareto 灵敏度扫描
+- `public/` — Mobile-First 离线优先 iPhone PWA（`sw.js` 版本化只读状态缓存 + 弱网离线横幅 + 四 Tab 交互）
 - `ios/JarvisBridge/` — Swift 6 iOS 设备上下文桥接包与快捷指令配置指南
 - `docs/ARCHITECTURE.md` — 架构决策记录（ADR）
 - `docs/devlogs/` — 每日迭代开发日志（含真实踩坑点与解决办法）

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import { loadConfig } from "../config.ts";
 import { JarvisOrchestrator } from "../core/orchestrator.ts";
-import { runSilenceBenchmark } from "../eval/benchmark.ts";
+import { runSilenceBenchmark, runThresholdSweep } from "../eval/benchmark.ts";
 import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts";
 import { verifyJobEvidence } from "../jobs/backgroundRunner.ts";
 import { FinOpsRouter } from "../llm/finopsRouter.ts";
@@ -755,6 +755,46 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
     } finally {
       rmSync(restoreTmp, { recursive: true, force: true });
     }
+
+    // C25: Utility-Threshold Pareto Sweep Monotonicity & Critical Safety Immunity
+    const sweep = runThresholdSweep([0.1, 0.16, 0.22, 0.34, 0.48, 0.62]);
+    const monotonic = sweep.points.every(
+      (p, i) => i === 0 || sweep.points[i - 1].notifyCount >= p.notifyCount
+    );
+    const zeroCritMissAll = sweep.points.every((p) => p.criticalMissCount === 0);
+    const winner = sweep.points.find((p) => p.isRecommended);
+    const c25Pass =
+      sweep.points.length === 6 &&
+      monotonic &&
+      zeroCritMissAll &&
+      Boolean(winner) &&
+      winner!.falsePositiveInterruptionRate === 0 &&
+      winner!.exactMatchAccuracy === 1;
+    checks.push({
+      id: "C25",
+      name: "Utility-Threshold Pareto Sweep Monotonicity & Critical Safety Immunity",
+      pass: c25Pass,
+      detail: `points=${sweep.points.length}, monotonic=${monotonic}, zeroCritAll=${zeroCritMissAll}, recommended=${sweep.recommendedThreshold.toFixed(2)}`,
+    });
+
+    // C26: PWA Service Worker Offline Cache Hygiene & Non-Mutation Contract
+    const publicDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../public");
+    const swSrc = readFileSync(path.join(publicDir, "sw.js"), "utf8");
+    const htmlSrc = readFileSync(path.join(publicDir, "index.html"), "utf8");
+    const appSrc = readFileSync(path.join(publicDir, "app.js"), "utf8");
+    const c26Pass =
+      swSrc.includes("jarvis-pwa-v1.4") &&
+      swSrc.includes("caches.delete") &&
+      swSrc.includes('event.request.method !== "GET"') &&
+      swSrc.includes("X-Jarvis-Offline-Cache") &&
+      htmlSrc.includes('id="offlineBanner"') &&
+      appSrc.includes("jarvis_last_state_v1");
+    checks.push({
+      id: "C26",
+      name: "PWA Offline-First Service Worker Hygiene & Read-Only State Cache",
+      pass: c26Pass,
+      detail: `versionedSw=${swSrc.includes("jarvis-pwa-v1.4")}, noPostCache=${swSrc.includes('event.request.method !== "GET"')}, offlineBanner=${htmlSrc.includes('id="offlineBanner"')}`,
+    });
 
     store.close();
   } finally {

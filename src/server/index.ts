@@ -8,7 +8,7 @@ import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import { ChannelManager } from "../channels/manager.ts";
 import { loadConfig, type JarvisConfig } from "../config.ts";
 import { JarvisOrchestrator } from "../core/orchestrator.ts";
-import { runSilenceBenchmark } from "../eval/benchmark.ts";
+import { runSilenceBenchmark, runThresholdSweep } from "../eval/benchmark.ts";
 import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts";
 import { McpToolRegistry } from "../mcp/registry.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
@@ -557,6 +557,18 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
       if (method === "GET" && pathname === "/api/benchmark") {
         const report = runSilenceBenchmark();
         return sendJson(res, 200, { ok: true, report });
+      }
+
+      if (method === "GET" && pathname === "/api/benchmark/sweep") {
+        const raw = url.searchParams.get("thresholds") || "";
+        const parsed = raw
+          ? raw
+              .split(",")
+              .map((s) => Number(s.trim()))
+              .filter((n) => Number.isFinite(n))
+          : undefined;
+        const sweep = runThresholdSweep(parsed && parsed.length > 0 ? parsed : undefined);
+        return sendJson(res, 200, { ok: true, sweep });
       }
 
       if (method === "GET" && pathname === "/api/scheduler") {

@@ -5,11 +5,19 @@ import type {
   BenchmarkCategoryStat,
   BenchmarkReport,
   ProactiveCategory,
+  ThresholdSweepPoint,
+  ThresholdSweepReport,
 } from "../types.ts";
 import { GOLDEN_BENCHMARK_CASES } from "./goldenDataset.ts";
 
-export function runSilenceBenchmark(): BenchmarkReport {
-  const config = loadConfig();
+export const DEFAULT_SWEEP_THRESHOLDS = [0.1, 0.16, 0.22, 0.34, 0.48, 0.62];
+
+export function runSilenceBenchmark(thresholdOverride?: number): BenchmarkReport {
+  const baseConfig = loadConfig();
+  const config =
+    typeof thresholdOverride === "number" && Number.isFinite(thresholdOverride)
+      ? { ...baseConfig, utilityThreshold: Number(thresholdOverride.toFixed(4)) }
+      : baseConfig;
   const engine = new AntiDisturbanceEngine(config);
 
   const results: BenchmarkReport["results"] = [];
@@ -98,26 +106,118 @@ export function runSilenceBenchmark(): BenchmarkReport {
   };
 }
 
-// Allow direct execution via `npm run bench`
+/**
+ * Pareto Utility-Threshold Sensitivity Sweep (V1.4 · AdTech Experimentation Methodology).
+ *
+ * Sweeps `utilityThreshold` across candidate operating points over all 50 adversarial
+ * scenarios so operators can inspect the exact FPIR vs True-Value Hit Rate frontier
+ * instead of tuning thresholds blindly.
+ */
+export function runThresholdSweep(
+  thresholds: number[] = DEFAULT_SWEEP_THRESHOLDS
+): ThresholdSweepReport {
+  const cleaned = [
+    ...new Set(
+      thresholds
+        .filter((v) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1)
+        .map((v) => Number(v.toFixed(4)))
+    ),
+  ].sort((a, b) => a - b);
+
+  const grid = cleaned.length > 0 ? cleaned : DEFAULT_SWEEP_THRESHOLDS;
+  const points: ThresholdSweepPoint[] = grid.map((th) => {
+    const r = runSilenceBenchmark(th);
+    let notifyCount = 0;
+    let deferCount = 0;
+    let suppressCount = 0;
+    for (const item of r.results) {
+      if (item.actual === "notify") notifyCount += 1;
+      else if (item.actual === "defer_to_digest") deferCount += 1;
+      else suppressCount += 1;
+    }
+    return {
+      threshold: th,
+      exactMatchAccuracy: r.exactMatchAccuracy,
+      trueValueHitRate: r.trueValueHitRate,
+      falsePositiveInterruptionRate: r.falsePositiveInterruptionRate,
+      silenceAccuracy: r.silenceAccuracy,
+      criticalMissCount: r.criticalMissCount,
+      notifyCount,
+      deferCount,
+      suppressCount,
+      isRecommended: false,
+    };
+  });
+
+  // Pareto ranking: 0 critical misses -> lowest FPIR -> highest Exact Match -> highest Hit Rate -> closest to 0.22
+  const ranked = [...points].sort((a, b) => {
+    if (a.criticalMissCount !== b.criticalMissCount) {
+      return a.criticalMissCount - b.criticalMissCount;
+    }
+    if (a.falsePositiveInterruptionRate !== b.falsePositiveInterruptionRate) {
+      return a.falsePositiveInterruptionRate - b.falsePositiveInterruptionRate;
+    }
+    if (b.exactMatchAccuracy !== a.exactMatchAccuracy) {
+      return b.exactMatchAccuracy - a.exactMatchAccuracy;
+    }
+    if (b.trueValueHitRate !== a.trueValueHitRate) {
+      return b.trueValueHitRate - a.trueValueHitRate;
+    }
+    return Math.abs(a.threshold - 0.22) - Math.abs(b.threshold - 0.22);
+  });
+
+  const winner = ranked[0];
+  if (winner) {
+    winner.isRecommended = true;
+  }
+
+  const lines = [
+    `| Threshold | Exact Match | True-Value Hit | FPIR | Silence Acc | Crit Miss | Notify / Defer / Silent | Pick |`,
+    `| ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: |`,
+    ...points.map(
+      (p) =>
+        `| ${p.threshold.toFixed(2)} | ${(p.exactMatchAccuracy * 100).toFixed(1)}% | ${(p.trueValueHitRate * 100).toFixed(1)}% | ${(p.falsePositiveInterruptionRate * 100).toFixed(1)}% | ${(p.silenceAccuracy * 100).toFixed(1)}% | ${p.criticalMissCount} | ${p.notifyCount} / ${p.deferCount} / ${p.suppressCount} | ${p.isRecommended ? "★" : ""} |`
+    ),
+  ];
+
+  return {
+    timestamp: new Date().toISOString(),
+    totalCases: GOLDEN_BENCHMARK_CASES.length,
+    recommendedThreshold: winner ? winner.threshold : 0.22,
+    points,
+    markdownTable: lines.join("\n"),
+  };
+}
+
+// Allow direct execution via `npm run bench` or `npm run bench -- --sweep`
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
-  const report = runSilenceBenchmark();
-  console.log(`\n=== Jarvis Anti-Disturbance Silence Benchmark (${report.totalCases} Scenarios) ===`);
-  console.log(`Exact Match Accuracy : ${(report.exactMatchAccuracy * 100).toFixed(1)}%`);
-  console.log(`True-Value Hit Rate  : ${(report.trueValueHitRate * 100).toFixed(1)}%`);
-  console.log(`False-Positive (FPIR): ${(report.falsePositiveInterruptionRate * 100).toFixed(1)}%  (target: 0.0%)`);
-  console.log(`Silence Accuracy     : ${(report.silenceAccuracy * 100).toFixed(1)}%`);
-  console.log(`Critical Safety Miss : ${report.criticalMissCount}`);
-  console.log(`P95 Decision Latency : ${report.p95LatencyMs.toFixed(3)} ms\n`);
-
-  const failures = report.results.filter((r) => !r.pass);
-  if (failures.length > 0) {
-    console.log("Failed cases:");
-    for (const f of failures) {
-      console.log(`  [${f.id}] ${f.name}: expected=${f.expected}, actual=${f.actual} (net=${f.netUtility})`);
-    }
-    process.exitCode = 1;
+  if (process.argv.includes("--sweep")) {
+    const sweep = runThresholdSweep();
+    console.log(
+      `\n=== Jarvis Utility-Threshold Pareto Sweep (${sweep.totalCases} Scenarios) ===\n`
+    );
+    console.log(sweep.markdownTable);
+    console.log(`\nRecommended Pareto Threshold: ${sweep.recommendedThreshold.toFixed(2)}\n`);
   } else {
-    console.log(`All ${report.totalCases} adversarial scenarios passed.`);
+    const report = runSilenceBenchmark();
+    console.log(`\n=== Jarvis Anti-Disturbance Silence Benchmark (${report.totalCases} Scenarios) ===`);
+    console.log(`Exact Match Accuracy : ${(report.exactMatchAccuracy * 100).toFixed(1)}%`);
+    console.log(`True-Value Hit Rate  : ${(report.trueValueHitRate * 100).toFixed(1)}%`);
+    console.log(`False-Positive (FPIR): ${(report.falsePositiveInterruptionRate * 100).toFixed(1)}%  (target: 0.0%)`);
+    console.log(`Silence Accuracy     : ${(report.silenceAccuracy * 100).toFixed(1)}%`);
+    console.log(`Critical Safety Miss : ${report.criticalMissCount}`);
+    console.log(`P95 Decision Latency : ${report.p95LatencyMs.toFixed(3)} ms\n`);
+
+    const failures = report.results.filter((r) => !r.pass);
+    if (failures.length > 0) {
+      console.log("Failed cases:");
+      for (const f of failures) {
+        console.log(`  [${f.id}] ${f.name}: expected=${f.expected}, actual=${f.actual} (net=${f.netUtility})`);
+      }
+      process.exitCode = 1;
+    } else {
+      console.log(`All ${report.totalCases} adversarial scenarios passed.`);
+    }
   }
 }

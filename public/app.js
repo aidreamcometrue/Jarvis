@@ -35,9 +35,18 @@ function escapeHtml(str) {
     .replace(/>/g, "&gt;");
 }
 
-async function refreshState() {
-  const data = await api("/api/state");
-  if (!data.ok) return;
+function setOfflineBanner(isOffline) {
+  const banner = $("#offlineBanner");
+  if (banner) banner.hidden = !isOffline;
+}
+
+window.addEventListener("offline", () => setOfflineBanner(true));
+window.addEventListener("online", () => {
+  setOfflineBanner(false);
+  void refreshState();
+});
+
+function applyStatePayload(data) {
   state.context = data.context;
   state.messages = data.messages;
   state.profile = data.profile;
@@ -61,6 +70,26 @@ async function refreshState() {
   renderBalance();
   renderDiaryAndProfile();
   renderTraces();
+}
+
+async function refreshState() {
+  try {
+    const res = await fetch("/api/state", { headers: { "Content-Type": "application/json" } });
+    const fromOfflineCache = res.headers.get("X-Jarvis-Offline-Cache") === "1";
+    const data = await res.json();
+    if (!data.ok) throw new Error("state unavailable");
+    setOfflineBanner(fromOfflineCache || !navigator.onLine);
+    try {
+      localStorage.setItem("jarvis_last_state_v1", JSON.stringify(data));
+    } catch {}
+    applyStatePayload(data);
+  } catch {
+    setOfflineBanner(true);
+    try {
+      const cached = localStorage.getItem("jarvis_last_state_v1");
+      if (cached) applyStatePayload(JSON.parse(cached));
+    } catch {}
+  }
 }
 
 function renderBalance() {
@@ -662,6 +691,42 @@ $("#importBundleFile")?.addEventListener("change", async (e) => {
 $("#runBenchBtn").addEventListener("click", async () => {
   const data = await api("/api/benchmark");
   if (data.ok) renderBenchmark(data.report);
+});
+
+$("#runSweepBtn")?.addEventListener("click", async () => {
+  const box = $("#sweepBox");
+  if (!box) return;
+  const data = await api("/api/benchmark/sweep");
+  if (!data.ok) return;
+  const s = data.sweep;
+  box.innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <strong>效用阈值 Pareto 扫描（${s.totalCases} 场景）</strong>
+        <span class="badge notify">推荐 ${s.recommendedThreshold.toFixed(2)} ★</span>
+      </div>
+      <table class="sweep-table mono">
+        <thead>
+          <tr><th>阈值</th><th>Exact</th><th>Hit</th><th>FPIR</th><th>放/延/静</th></tr>
+        </thead>
+        <tbody>
+          ${s.points
+            .map(
+              (p) => `
+              <tr class="${p.isRecommended ? "sweep-row-pick" : ""}">
+                <td>${p.threshold.toFixed(2)}${p.isRecommended ? " ★" : ""}</td>
+                <td>${(p.exactMatchAccuracy * 100).toFixed(1)}%</td>
+                <td>${(p.trueValueHitRate * 100).toFixed(1)}%</td>
+                <td>${(p.falsePositiveInterruptionRate * 100).toFixed(1)}%</td>
+                <td>${p.notifyCount}/${p.deferCount}/${p.suppressCount}</td>
+              </tr>
+            `
+            )
+            .join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
 });
 
 $("#exportReportBtn")?.addEventListener("click", async () => {

@@ -411,6 +411,27 @@ export interface BenchmarkReport {
   }>;
 }
 
+export interface ThresholdSweepPoint {
+  threshold: number;
+  exactMatchAccuracy: number;
+  trueValueHitRate: number;
+  falsePositiveInterruptionRate: number;
+  silenceAccuracy: number;
+  criticalMissCount: number;
+  notifyCount: number;
+  deferCount: number;
+  suppressCount: number;
+  isRecommended: boolean;
+}
+
+export interface ThresholdSweepReport {
+  timestamp: string;
+  totalCases: number;
+  recommendedThreshold: number;
+  points: ThresholdSweepPoint[];
+  markdownTable: string;
+}
+
 export interface SystemHealthReport {
   version: string;
   generatedAt: string;

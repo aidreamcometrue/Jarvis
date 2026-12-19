@@ -23,10 +23,10 @@ jobs:
       - name: Clean-room hygiene & zero-dependency audit
         run: npm run audit
 
-      - name: Run 50-scenario Anti-Disturbance Silence Benchmark (0% FPIR)
-        run: npm run bench
+      - name: Run 50-scenario Anti-Disturbance Silence Benchmark & Pareto Sweep (0% FPIR)
+        run: npm run bench && npm run sweep
 
-      - name: Run 24-invariant Runtime Conformance Suite
+      - name: Run 26-invariant Runtime Conformance Suite
         run: npm run conformance
 
       - name: Run unit & HTTP E2E test suite

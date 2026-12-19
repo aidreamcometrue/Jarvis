@@ -412,3 +412,35 @@ html, body {
   font-size: 11px;
   cursor: pointer;
 }
+
+.offline-banner {
+  background: rgba(244, 185, 66, 0.14);
+  border-bottom: 1px solid rgba(244, 185, 66, 0.35);
+  color: var(--warn);
+  font-size: 12px;
+  padding: 7px 14px;
+  text-align: center;
+}
+
+.sweep-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  margin-top: 8px;
+}
+
+.sweep-table th,
+.sweep-table td {
+  padding: 5px 4px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+}
+
+.sweep-table th:first-child,
+.sweep-table td:first-child {
+  text-align: left;
+}
+
+.sweep-row-pick {
+  background: rgba(61, 220, 151, 0.1);
+}

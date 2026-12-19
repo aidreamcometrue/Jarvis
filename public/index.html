@@ -30,6 +30,9 @@
         <option value="sleeping">睡眠 · 仅紧急</option>
       </select>
     </header>
+    <div id="offlineBanner" class="offline-banner" hidden>
+      离线只读模式：正在展示最近缓存的日记与画像，网络恢复后自动同步
+    </div>
 
     <main class="views">
       <!-- Tab 1: Single Front-Door Persona Chat -->
@@ -129,12 +132,14 @@
         <div class="section-head">
           <h2>防打扰 Benchmark</h2>
           <div class="btn-row">
-            <button id="simProactiveBtn" class="ghost-btn">模拟推送测试</button>
-            <button id="exportReportBtn" class="ghost-btn">V1.0 体检报告</button>
+            <button id="simProactiveBtn" class="ghost-btn">模拟推送</button>
+            <button id="runSweepBtn" class="ghost-btn">阈值扫描</button>
+            <button id="exportReportBtn" class="ghost-btn">体检报告</button>
             <button id="runBenchBtn" class="action-btn">运行 50 场景</button>
           </div>
         </div>
         <div id="healthReportBox" class="card-stack"></div>
+        <div id="sweepBox" class="card-stack" style="margin-top: 8px;"></div>
         <div id="benchKpis" class="kpi-grid"></div>
         <div id="benchDetails" class="card-stack"></div>
 

@@ -1,5 +1,6 @@
 import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import type { JarvisOrchestrator } from "../core/orchestrator.ts";
+import { runThresholdSweep } from "../eval/benchmark.ts";
 import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { loadConfig } from "../config.ts";
@@ -192,6 +193,21 @@ export class McpToolRegistry {
         },
       },
       {
+        name: "jarvis_sweep_utility_threshold",
+        description:
+          "Sweep Anti-Disturbance utilityThreshold across candidate values over all 50 scenarios to inspect the FPIR vs True-Value Hit Rate Pareto frontier.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {
+            thresholds: {
+              type: "string",
+              description: "Optional comma-separated thresholds, e.g. '0.10,0.16,0.22,0.28,0.34,0.40'",
+            },
+          },
+        },
+      },
+      {
         name: "jarvis_evaluate_interruption",
         description:
           "Ask Jarvis's Anti-Disturbance Engine whether an external agent is allowed to interrupt the user right now.",
@@ -343,6 +359,17 @@ export class McpToolRegistry {
       case "jarvis_export_portable_bundle": {
         const scope = args.scope === "work_outbound" ? "work_outbound" : "personal_private";
         data = buildPortableBackupBundle(loadConfig(), this.store, scope);
+        break;
+      }
+      case "jarvis_sweep_utility_threshold": {
+        const raw = typeof args.thresholds === "string" ? args.thresholds : "";
+        const parsed = raw
+          ? raw
+              .split(",")
+              .map((s) => Number(s.trim()))
+              .filter((n) => Number.isFinite(n))
+          : undefined;
+        data = runThresholdSweep(parsed && parsed.length > 0 ? parsed : undefined);
         break;
       }
       case "jarvis_evaluate_interruption": {
