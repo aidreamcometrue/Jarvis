@@ -12,10 +12,16 @@ import { FinOpsRouter } from "../llm/finopsRouter.ts";
 import { McpToolRegistry } from "../mcp/registry.ts";
 import { DiaryMemoryEngine } from "../memory/diaryMemory.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
+import { calibrateUtilityThreshold } from "../proactive/thresholdCalibrator.ts";
 import { JarvisStore } from "../storage/db.ts";
-import { buildPortableBackupBundle, computeBundleSha256 } from "../storage/exporter.ts";
+import {
+  buildPortableBackupBundle,
+  computeBundleSha256,
+  writePortableBackupSnapshot,
+} from "../storage/exporter.ts";
 import { importPortableBackupBundle } from "../storage/importer.ts";
 import { QuietEveningScheduler } from "./quietScheduler.ts";
+import { evaluateSecurityPosture } from "./securityPosture.ts";
 
 export interface ConformanceCheckResult {
   id: string;
@@ -795,6 +801,112 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       pass: c26Pass,
       detail: `versionedSw=${swSrc.includes("jarvis-pwa-v1.4")}, noPostCache=${swSrc.includes('event.request.method !== "GET"')}, offlineBanner=${htmlSrc.includes('id="offlineBanner"')}`,
     });
+
+    // C27: ThresholdCalibrator Online-Offline Safety Bounds (Cold-Start, 0% FPIR Floor, Loosen & Tighten)
+    const calTmp = mkdtempSync(path.join(os.tmpdir(), "jarvis-cal-"));
+    try {
+      const calStore = new JarvisStore(calTmp);
+      const calCfg22 = { ...config, dataDir: calTmp, utilityThreshold: 0.22 };
+      const calCfg30 = { ...config, dataDir: calTmp, utilityThreshold: 0.3 };
+      const calOrch = new JarvisOrchestrator(calCfg22, calStore);
+
+      const coldCal = calibrateUtilityThreshold(calCfg22, calStore);
+      for (let i = 0; i < 4; i += 1) {
+        const tr = calOrch.evaluateProactiveEvent(
+          {
+            id: `cal_acc_${i}`,
+            category: "financial_due",
+            title: `账单确认 ${i}`,
+            body: "确认",
+            urgency: 0.85,
+            estimatedValue: 0.9,
+            confidence: 0.94,
+            requiresActionNow: true,
+          },
+          { mode: "idle", localHour: 14, notificationsSentToday: 0, recentDismissals24h: 0 }
+        );
+        calStore.recordFeedback(tr.id, "accepted");
+      }
+      const floorCal = calibrateUtilityThreshold(calCfg22, calStore);
+      const loosenCal = calibrateUtilityThreshold(calCfg30, calStore);
+
+      // Inject 5 dismissals -> dismissalRate = 5/9 >= 0.40 -> must propose tighten
+      for (let i = 0; i < 5; i += 1) {
+        const tr = calOrch.evaluateProactiveEvent(
+          {
+            id: `cal_dis_${i}`,
+            category: "news_digest",
+            title: `资讯 ${i}`,
+            body: "摘要",
+            urgency: 0.72,
+            estimatedValue: 0.78,
+            confidence: 0.9,
+            requiresActionNow: false,
+          },
+          { mode: "idle", localHour: 14, notificationsSentToday: 0, recentDismissals24h: 0 }
+        );
+        calStore.recordFeedback(tr.id, "dismissed");
+      }
+      const tightenCal = calibrateUtilityThreshold(calCfg22, calStore);
+
+      const c27Pass =
+        coldCal.action === "keep" &&
+        floorCal.action === "keep" &&
+        floorCal.suggestedThreshold === 0.22 &&
+        loosenCal.action === "loosen" &&
+        loosenCal.suggestedThreshold === 0.28 &&
+        tightenCal.action === "tighten" &&
+        tightenCal.suggestedThreshold === 0.26 &&
+        tightenCal.suggestedThreshold <= tightenCal.offlineSafeBounds.maxHighHitThreshold;
+      checks.push({
+        id: "C27",
+        name: "Online-Offline Threshold Calibrator Safety Floor & Tightening Gate",
+        pass: c27Pass,
+        detail: `cold=${coldCal.action}, floor=${floorCal.suggestedThreshold}, loosen=${loosenCal.suggestedThreshold}, tighten=${tightenCal.suggestedThreshold}`,
+      });
+
+      // C28: SecurityPosture Fail-Closed Misconfiguration Detection & Zero Secret Leakage
+      const leakyCfg = {
+        ...calCfg22,
+        telegramBotToken: "secret-tg-token-987654",
+        telegramAllowedChatIds: [],
+      };
+      const leakyPosture = evaluateSecurityPosture(leakyCfg, calStore);
+      const allowCheck = leakyPosture.checks.find((c) => c.id === "channel_allowlist_isolation");
+      const noLeakyToken = !JSON.stringify(leakyPosture).includes("secret-tg-token-987654");
+
+      const hardenedCfg = {
+        ...calCfg22,
+        apiToken: "secret-api-tok-123456",
+        geminiStoreInteractions: false,
+        telegramBotToken: "",
+        feishuAppId: "",
+        feishuAppSecret: "",
+      };
+      writePortableBackupSnapshot(hardenedCfg, calStore, "personal_private");
+      const hardenedPosture = evaluateSecurityPosture(hardenedCfg, calStore);
+      const noApiTokenLeak = !JSON.stringify(hardenedPosture).includes("secret-api-tok-123456");
+
+      const c28Pass =
+        leakyPosture.grade === "C" &&
+        allowCheck?.status === "fail" &&
+        noLeakyToken &&
+        hardenedPosture.grade === "A" &&
+        hardenedPosture.score === 100 &&
+        hardenedPosture.failCount === 0 &&
+        hardenedPosture.warnCount === 0 &&
+        noApiTokenLeak;
+      checks.push({
+        id: "C28",
+        name: "Runtime Security Posture Misconfig Detection & Zero Secret Leakage",
+        pass: c28Pass,
+        detail: `leakyGrade=${leakyPosture.grade}, hardenedGrade=${hardenedPosture.grade}(${hardenedPosture.score}), zeroSecretLeak=${noLeakyToken && noApiTokenLeak}`,
+      });
+
+      calStore.close();
+    } finally {
+      rmSync(calTmp, { recursive: true, force: true });
+    }
 
     store.close();
   } finally {

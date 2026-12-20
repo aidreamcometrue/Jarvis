@@ -543,3 +543,43 @@ export interface PortableImportReport {
   };
   rejectedUnsafePaths: number;
 }
+
+export interface ThresholdCalibrationReport {
+  timestamp: string;
+  action: "keep" | "tighten" | "loosen";
+  currentThreshold: number;
+  suggestedThreshold: number;
+  offlineSafeBounds: {
+    minZeroFpirThreshold: number;
+    maxHighHitThreshold: number;
+  };
+  onlineStats: {
+    totalFeedback: number;
+    acceptedCount: number;
+    negativeCount: number;
+    snoozedCount: number;
+    acceptRate: number;
+    dismissalRate: number;
+  };
+  reason: string;
+  viewCard: JarvisViewCard;
+}
+
+export interface SecurityPostureCheck {
+  id: string;
+  label: string;
+  status: "pass" | "warn" | "fail";
+  detail: string;
+  remediation?: string;
+}
+
+export interface SecurityPostureReport {
+  timestamp: string;
+  grade: "A" | "B" | "C";
+  score: number;
+  failCount: number;
+  warnCount: number;
+  passCount: number;
+  checks: SecurityPostureCheck[];
+  viewCard: JarvisViewCard;
+}

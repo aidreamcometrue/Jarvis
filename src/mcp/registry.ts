@@ -3,7 +3,9 @@ import type { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runThresholdSweep } from "../eval/benchmark.ts";
 import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
-import { loadConfig } from "../config.ts";
+import { calibrateUtilityThreshold } from "../proactive/thresholdCalibrator.ts";
+import { evaluateSecurityPosture } from "../runtime/securityPosture.ts";
+import { loadConfig, type JarvisConfig } from "../config.ts";
 import type { JarvisStore } from "../storage/db.ts";
 import { buildPortableBackupBundle } from "../storage/exporter.ts";
 import type { ProactiveCandidate } from "../types.ts";
@@ -52,11 +54,13 @@ export interface McpCallResult {
 export class McpToolRegistry {
   private readonly store: JarvisStore;
   private readonly orchestrator: JarvisOrchestrator;
+  private readonly config: JarvisConfig;
   private readonly tools: McpToolDefinition[];
 
-  constructor(store: JarvisStore, orchestrator: JarvisOrchestrator) {
+  constructor(store: JarvisStore, orchestrator: JarvisOrchestrator, config?: JarvisConfig) {
     this.store = store;
     this.orchestrator = orchestrator;
+    this.config = config ?? loadConfig();
     this.tools = [
       {
         name: "jarvis_get_balance_snapshot",
@@ -205,6 +209,26 @@ export class McpToolRegistry {
               description: "Optional comma-separated thresholds, e.g. '0.10,0.16,0.22,0.28,0.34,0.40'",
             },
           },
+        },
+      },
+      {
+        name: "jarvis_calibrate_threshold",
+        description:
+          "Combine real online mobile feedback with the offline 50-scenario Pareto bounds to propose an explainable keep/tighten/loosen utilityThreshold recommendation.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {},
+        },
+      },
+      {
+        name: "jarvis_get_security_posture",
+        description:
+          "Audit 6 runtime hardening controls (API bearer token, channel allowlists, stateless Gemini privacy, SHA-256 backup freshness, FinOps guard, MCP taint guard) with zero secret leakage.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {},
         },
       },
       {
@@ -358,7 +382,7 @@ export class McpToolRegistry {
       }
       case "jarvis_export_portable_bundle": {
         const scope = args.scope === "work_outbound" ? "work_outbound" : "personal_private";
-        data = buildPortableBackupBundle(loadConfig(), this.store, scope);
+        data = buildPortableBackupBundle(this.config, this.store, scope);
         break;
       }
       case "jarvis_sweep_utility_threshold": {
@@ -370,6 +394,14 @@ export class McpToolRegistry {
               .filter((n) => Number.isFinite(n))
           : undefined;
         data = runThresholdSweep(parsed && parsed.length > 0 ? parsed : undefined);
+        break;
+      }
+      case "jarvis_calibrate_threshold": {
+        data = calibrateUtilityThreshold(this.config, this.store);
+        break;
+      }
+      case "jarvis_get_security_posture": {
+        data = evaluateSecurityPosture(this.config, this.store);
         break;
       }
       case "jarvis_evaluate_interruption": {

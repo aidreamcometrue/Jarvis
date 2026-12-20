@@ -731,7 +731,7 @@ $("#runSweepBtn")?.addEventListener("click", async () => {
 
 $("#exportReportBtn")?.addEventListener("click", async () => {
   const box = $("#healthReportBox");
-  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 18 项 Conformance 核验...</div>`;
+  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 28 项 Conformance 核验...</div>`;
   const data = await api("/api/report?conformance=1&save=1");
   if (!data.ok || !box) return;
   const r = data.report;
@@ -746,6 +746,40 @@ $("#exportReportBtn")?.addEventListener("click", async () => {
       <div class="mono muted" style="margin-top:8px;">
         <a href="/api/report?conformance=1&format=markdown" target="_blank" style="color:var(--ok);">打开完整 Markdown 报告 ↗</a>
       </div>
+    </div>
+  `;
+});
+
+$("#calibrateBtn")?.addEventListener("click", async () => {
+  const box = $("#postureBox");
+  if (!box) return;
+  const data = await api("/api/proactive/calibrate");
+  if (!data.ok) return;
+  const c = data.calibration;
+  box.innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <strong>${escapeHtml(c.viewCard.title)}</strong>
+        <span class="badge ${c.action === "keep" ? "notify" : "defer_to_digest"}">${escapeHtml(c.action)}</span>
+      </div>
+      <div class="muted" style="white-space:pre-line;">${escapeHtml(c.viewCard.fallback)}</div>
+    </div>
+  `;
+});
+
+$("#securityPostureBtn")?.addEventListener("click", async () => {
+  const box = $("#postureBox");
+  if (!box) return;
+  const data = await api("/api/security/posture");
+  if (!data.ok) return;
+  const p = data.posture;
+  box.innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <strong>${escapeHtml(p.viewCard.title)}</strong>
+        <span class="badge ${p.failCount > 0 ? "defer_to_digest" : "notify"}">Grade ${escapeHtml(p.grade)} · ${p.score}/100</span>
+      </div>
+      <div class="muted" style="white-space:pre-line;">${escapeHtml(p.viewCard.fallback)}</div>
     </div>
   `;
 });

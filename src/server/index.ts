@@ -12,8 +12,10 @@ import { runSilenceBenchmark, runThresholdSweep } from "../eval/benchmark.ts";
 import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts";
 import { McpToolRegistry } from "../mcp/registry.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
+import { calibrateUtilityThreshold } from "../proactive/thresholdCalibrator.ts";
 import { runRuntimeConformance } from "../runtime/conformance.ts";
 import { QuietEveningScheduler } from "../runtime/quietScheduler.ts";
+import { evaluateSecurityPosture } from "../runtime/securityPosture.ts";
 import { JarvisStore } from "../storage/db.ts";
 import { buildPortableBackupBundle } from "../storage/exporter.ts";
 import { importPortableBackupBundle } from "../storage/importer.ts";
@@ -88,7 +90,7 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
   const activeStore = store ?? new JarvisStore(config.dataDir);
   const orchestrator = new JarvisOrchestrator(config, activeStore);
   const channels = new ChannelManager(config, activeStore, orchestrator);
-  const mcp = new McpToolRegistry(activeStore, orchestrator);
+  const mcp = new McpToolRegistry(activeStore, orchestrator, config);
   const scheduler = new QuietEveningScheduler(
     config,
     activeStore,
@@ -569,6 +571,16 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
           : undefined;
         const sweep = runThresholdSweep(parsed && parsed.length > 0 ? parsed : undefined);
         return sendJson(res, 200, { ok: true, sweep });
+      }
+
+      if (method === "GET" && pathname === "/api/proactive/calibrate") {
+        const calibration = calibrateUtilityThreshold(config, activeStore);
+        return sendJson(res, 200, { ok: true, calibration });
+      }
+
+      if (method === "GET" && pathname === "/api/security/posture") {
+        const posture = evaluateSecurityPosture(config, activeStore);
+        return sendJson(res, 200, { ok: true, posture });
       }
 
       if (method === "GET" && pathname === "/api/scheduler") {

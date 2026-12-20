@@ -216,6 +216,24 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       assert.equal(sweepData.sweep.points.length, 6);
       assert.ok(sweepData.sweep.points.every((p) => p.criticalMissCount === 0));
 
+      // V1.5 Threshold Calibrator & Security Posture APIs
+      const calRes = await fetch(`${base}/api/proactive/calibrate`);
+      const calData = (await calRes.json()) as {
+        ok: boolean;
+        calibration: { action: string; suggestedThreshold: number };
+      };
+      assert.equal(calData.ok, true);
+      assert.ok(["keep", "tighten", "loosen"].includes(calData.calibration.action));
+
+      const secRes = await fetch(`${base}/api/security/posture`);
+      const secData = (await secRes.json()) as {
+        ok: boolean;
+        posture: { grade: string; score: number; checks: unknown[] };
+      };
+      assert.equal(secData.ok, true);
+      assert.ok(["A", "B", "C"].includes(secData.posture.grade));
+      assert.equal(secData.posture.checks.length, 6);
+
       const mcpListRes = await fetch(`${base}/api/mcp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -383,7 +401,7 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
         };
       };
       assert.equal(reportJson.ok, true);
-      assert.equal(reportJson.report.version, "1.4.0");
+      assert.equal(reportJson.report.version, "1.5.0");
       assert.equal(reportJson.report.benchmark.totalCases, 50);
       assert.equal(reportJson.report.benchmark.falsePositiveInterruptionRate, 0);
       assert.ok(reportJson.report.skills.crystallizedCount >= 1);
@@ -709,10 +727,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 26 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 28 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 26);
+    assert.equal(report.total, 28);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 26);
+    assert.equal(report.passed, 28);
   });
 });

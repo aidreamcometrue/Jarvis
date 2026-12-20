@@ -58,12 +58,12 @@ npm start
 npm run bench
 npm run sweep
 
-# 3. 运行 26 项 Runtime Conformance 铁律、零依赖安全体检与全量测试
+# 3. 运行 28 项 Runtime Conformance 铁律、零依赖安全体检与全量测试
 npm run audit
 npm run conformance
 npm test
 
-# 4. 一键导出 V1.4 系统健康报告与脱敏 SHA-256 个人记忆备份 / 恢复
+# 4. 一键导出 V1.5 系统健康报告与脱敏 SHA-256 个人记忆备份 / 恢复
 npm run report
 npm run backup
 npm run restore -- data/backups/jarvis-backup-YYYY-MM-DD.json
@@ -78,6 +78,8 @@ iPhone 专注模式自动上报配置详见：[ios/JarvisBridge/SHORTCUTS_SETUP.
 ## 四、目录结构与每日开发日志
 
 - `src/memory/subtractionCurator.ts` — 减法整理器（V0.8 独家特性：扫描过期记忆、僵尸待办与高频静音规则，强保护红线边界，一键可逆归档防臃肿）
+- `src/proactive/thresholdCalibrator.ts` — 线上线下联合阈值标定器（V1.5：结合手机真实负反馈与 50 场景离线安全窗提出可解释调参建议，严守 0% FPIR 底线）
+- `src/runtime/securityPosture.ts` — 运行态安全姿态自检（V1.5：`GET /api/security/posture` / `/security`，一键核验鉴权口令、聊天白名单、无状态隐私、备份新鲜度与 FinOps 护栏，零密钥泄露）
 - `src/storage/importer.ts` — 防篡改跨机恢复引擎（V1.3：`npm run restore` / `POST /api/import/bundle`，常量时间 SHA-256 验签 + 路径穿越拦截 + 目标机 Markdown 路径重锚定 + 幂等合并）
 - `src/storage/exporter.ts` — 个人记忆可移植备份导出器（V1.2：`npm run backup` / `GET /api/export/bundle` / `jarvis_export_portable_bundle`，零密钥泄漏 + SHA-256 校验 + `work_outbound` 公私隔离）
 - `src/runtime/quietScheduler.ts` — 内置静默晚间调度器（V1.1：按晚间空闲窗自动整合日终简报与 Persona 日记，SQLite 当日幂等防重跑，空日彻底静默零打扰）
