@@ -6,6 +6,7 @@ import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import { loadConfig } from "../config.ts";
 import { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark, runThresholdSweep } from "../eval/benchmark.ts";
+import { compareEvalSnapshots, parseHealthReportMarkdown } from "../eval/diffReport.ts";
 import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts";
 import { verifyJobEvidence } from "../jobs/backgroundRunner.ts";
 import { FinOpsRouter } from "../llm/finopsRouter.ts";
@@ -907,6 +908,57 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
     } finally {
       rmSync(calTmp, { recursive: true, force: true });
     }
+
+    // C29: Single Front-Door Natural-Language Routing for Security Posture & Threshold Calibration
+    const secTurn = await orch.handleUserMessage("帮我看看当前安全姿态");
+    const calTurn = await orch.handleUserMessage("帮我标定一下防打扰阈值");
+    const c29Pass =
+      secTurn.workerResult.worker === "FocusGuard" &&
+      secTurn.assistantMessage.content.includes("Grade") &&
+      calTurn.workerResult.worker === "FocusGuard" &&
+      calTurn.assistantMessage.content.includes("阈值在线标定建议");
+    checks.push({
+      id: "C29",
+      name: "Single Front-Door NL Routing for Security Posture & Threshold Calibration",
+      pass: c29Pass,
+      detail: `secWorker=${secTurn.workerResult.worker}, calWorker=${calTurn.workerResult.worker}`,
+    });
+
+    // C30: Eval Baseline Regression Diff Engine (Fail-Closed Regression, Improvement & Jitter Immunity)
+    const parsedSnap = parseHealthReportMarkdown(healthReport.markdown, "baseline");
+    const regDiff = compareEvalSnapshots(
+      { ...parsedSnap, conformancePassed: 28, conformanceTotal: 28 },
+      { ...parsedSnap, label: "regressed", fpirPct: 4.0, conformancePassed: 26, conformanceTotal: 28 }
+    );
+    const jitterDiff = compareEvalSnapshots(parsedSnap, {
+      ...parsedSnap,
+      label: "jitter",
+      p95LatencyMs: Number((parsedSnap.p95LatencyMs + 0.05).toFixed(3)),
+    });
+    const slowDiff = compareEvalSnapshots(parsedSnap, {
+      ...parsedSnap,
+      label: "slow",
+      p95LatencyMs: Number((parsedSnap.p95LatencyMs + 3.5).toFixed(3)),
+    });
+    const impDiff = compareEvalSnapshots(
+      { ...parsedSnap, label: "v1.5", conformancePassed: 28, conformanceTotal: 28 },
+      { ...parsedSnap, label: "v1.6", conformancePassed: 30, conformanceTotal: 30 }
+    );
+    const c30Pass =
+      parsedSnap.scenarios === 50 &&
+      parsedSnap.fpirPct === 0 &&
+      regDiff.verdict === "regression" &&
+      regDiff.regressions.length >= 2 &&
+      jitterDiff.verdict === "stable" &&
+      jitterDiff.warnings.length === 0 &&
+      slowDiff.verdict === "warn" &&
+      impDiff.verdict === "improved";
+    checks.push({
+      id: "C30",
+      name: "Eval Baseline Regression Diff Gate & Sub-ms Jitter Immunity",
+      pass: c30Pass,
+      detail: `reg=${regDiff.verdict}(${regDiff.regressions.length}), jitter=${jitterDiff.verdict}, slow=${slowDiff.verdict}, imp=${impDiff.verdict}`,
+    });
 
     store.close();
   } finally {

@@ -1,6 +1,7 @@
 import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import type { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runThresholdSweep } from "../eval/benchmark.ts";
+import { diffLatestSnapshots } from "../eval/diffReport.ts";
 import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { calibrateUtilityThreshold } from "../proactive/thresholdCalibrator.ts";
@@ -232,6 +233,16 @@ export class McpToolRegistry {
         },
       },
       {
+        name: "jarvis_diff_eval_reports",
+        description:
+          "Compare the two newest saved evaluation snapshots (data/reports/*.md) to detect FPIR, Exact Match, Conformance, or P95 latency regressions.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {},
+        },
+      },
+      {
         name: "jarvis_evaluate_interruption",
         description:
           "Ask Jarvis's Anti-Disturbance Engine whether an external agent is allowed to interrupt the user right now.",
@@ -402,6 +413,10 @@ export class McpToolRegistry {
       }
       case "jarvis_get_security_posture": {
         data = evaluateSecurityPosture(this.config, this.store);
+        break;
+      }
+      case "jarvis_diff_eval_reports": {
+        data = diffLatestSnapshots(this.store.dataDir);
         break;
       }
       case "jarvis_evaluate_interruption": {

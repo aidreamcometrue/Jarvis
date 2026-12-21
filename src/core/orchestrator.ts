@@ -7,6 +7,8 @@ import { LLMProvider } from "../llm/provider.ts";
 import { DiaryMemoryEngine } from "../memory/diaryMemory.ts";
 import { SubtractionCurator } from "../memory/subtractionCurator.ts";
 import { AntiDisturbanceEngine } from "../proactive/antiDisturbance.ts";
+import { calibrateUtilityThreshold } from "../proactive/thresholdCalibrator.ts";
+import { evaluateSecurityPosture } from "../runtime/securityPosture.ts";
 import { SkillCrystallizer } from "../skills/crystallizer.ts";
 import type { JarvisStore } from "../storage/db.ts";
 import type {
@@ -412,6 +414,27 @@ export class JarvisOrchestrator {
         workerResult: {
           worker: "MemoryCurator",
           summary: report.viewCard.fallback,
+        },
+      };
+    }
+
+    // 4.6 FocusGuard Worker: Security Posture & Threshold Calibration natural-language routing (V1.6)
+    if (/(安全状态|安全姿态|安全自检|检查安全|security posture|security check)/i.test(text)) {
+      const posture = evaluateSecurityPosture(this.config, this.store);
+      return {
+        workerResult: {
+          worker: "FocusGuard",
+          summary: posture.viewCard.fallback,
+        },
+      };
+    }
+
+    if (/(标定.*阈值|阈值.*标定|阈值调参|防打扰调参|calibrate threshold)/i.test(text)) {
+      const cal = calibrateUtilityThreshold(this.config, this.store);
+      return {
+        workerResult: {
+          worker: "FocusGuard",
+          summary: cal.viewCard.fallback,
         },
       };
     }

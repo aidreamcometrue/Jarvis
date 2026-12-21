@@ -731,7 +731,7 @@ $("#runSweepBtn")?.addEventListener("click", async () => {
 
 $("#exportReportBtn")?.addEventListener("click", async () => {
   const box = $("#healthReportBox");
-  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 28 项 Conformance 核验...</div>`;
+  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 30 项 Conformance 核验...</div>`;
   const data = await api("/api/report?conformance=1&save=1");
   if (!data.ok || !box) return;
   const r = data.report;
@@ -780,6 +780,23 @@ $("#securityPostureBtn")?.addEventListener("click", async () => {
         <span class="badge ${p.failCount > 0 ? "defer_to_digest" : "notify"}">Grade ${escapeHtml(p.grade)} · ${p.score}/100</span>
       </div>
       <div class="muted" style="white-space:pre-line;">${escapeHtml(p.viewCard.fallback)}</div>
+    </div>
+  `;
+});
+
+$("#diffReportBtn")?.addEventListener("click", async () => {
+  const box = $("#postureBox");
+  if (!box) return;
+  const data = await api("/api/report/diff");
+  if (!data.ok) return;
+  const d = data.diff;
+  box.innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <strong>${escapeHtml(d.viewCard.title)}</strong>
+        <span class="badge ${d.verdict === "regression" || d.verdict === "warn" ? "defer_to_digest" : "notify"}">${escapeHtml(d.verdict.toUpperCase())}</span>
+      </div>
+      <div class="muted" style="white-space:pre-line;">${escapeHtml(d.viewCard.fallback)}</div>
     </div>
   `;
 });

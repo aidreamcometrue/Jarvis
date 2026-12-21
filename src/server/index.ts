@@ -9,6 +9,7 @@ import { ChannelManager } from "../channels/manager.ts";
 import { loadConfig, type JarvisConfig } from "../config.ts";
 import { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark, runThresholdSweep } from "../eval/benchmark.ts";
+import { diffLatestSnapshots } from "../eval/diffReport.ts";
 import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts";
 import { McpToolRegistry } from "../mcp/registry.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
@@ -595,6 +596,11 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
           dateOverride: typeof body.date === "string" ? body.date : undefined,
         });
         return sendJson(res, 200, { ok: true, result, scheduler: scheduler.getStatus() });
+      }
+
+      if (method === "GET" && pathname === "/api/report/diff") {
+        const diff = diffLatestSnapshots(activeStore.dataDir);
+        return sendJson(res, 200, { ok: true, diff });
       }
 
       if (method === "GET" && pathname === "/api/report") {

@@ -583,3 +583,37 @@ export interface SecurityPostureReport {
   checks: SecurityPostureCheck[];
   viewCard: JarvisViewCard;
 }
+
+export interface ParsedEvalSnapshot {
+  label: string;
+  version: string;
+  scenarios: number;
+  exactMatchPct: number;
+  fpirPct: number;
+  silenceAccPct: number;
+  criticalMiss: number;
+  p95LatencyMs: number;
+  conformancePassed: number;
+  conformanceTotal: number;
+}
+
+export interface EvalRegressionDiff {
+  timestamp: string;
+  verdict: "improved" | "stable" | "warn" | "regression";
+  baseline: ParsedEvalSnapshot;
+  current: ParsedEvalSnapshot;
+  deltas: {
+    scenarios: number;
+    exactMatchPct: number;
+    fpirPct: number;
+    criticalMiss: number;
+    p95LatencyMs: number;
+    conformancePassed: number;
+    conformanceTotal: number;
+  };
+  regressions: string[];
+  warnings: string[];
+  improvements: string[];
+  viewCard: JarvisViewCard;
+  markdown: string;
+}

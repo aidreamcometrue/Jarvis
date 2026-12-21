@@ -2,6 +2,7 @@ import { buildWeeklyReview } from "../balance/weeklyReview.ts";
 import type { JarvisConfig } from "../config.ts";
 import type { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark, runThresholdSweep } from "../eval/benchmark.ts";
+import { diffLatestSnapshots } from "../eval/diffReport.ts";
 import { buildSystemHealthReport } from "../eval/healthReport.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { calibrateUtilityThreshold } from "../proactive/thresholdCalibrator.ts";
@@ -70,7 +71,8 @@ export async function handleChannelInput(
         "/sweep — 扫描多组效用阈值，输出 FPIR vs 高价值命中率 Pareto 权衡表",
         "/calibrate — 联合线上负反馈与离线安全窗，输出个性化阈值调参建议",
         "/security — 一键自检运行态安全姿态（白名单 / 鉴权口令 / 备份新鲜度，零密钥输出）",
-        "/report — 导出 V1.5 端到端健康与评测总卡（含 28 项铁律 + 50 场景 + FinOps）",
+        "/report — 导出 V1.6 端到端健康与评测总卡（含 30 项铁律 + 50 场景 + FinOps）",
+        "/diff — 对比最新两份历史评测基线快照，自动检出 FPIR / 延迟 / 铁律退化",
         "/scheduler — 查看晚间静默调度器窗口与近期自动整合记录",
         "/backup — 生成脱敏 SHA-256 个人记忆可移植 JSON 备份快照",
         "/test_push — 触发一次真实主动触达门控测试（放行则带反馈按钮）",
@@ -374,6 +376,11 @@ export async function handleChannelInput(
   if (trimmed === "/security") {
     const posture = evaluateSecurityPosture(config, store);
     return { replyText: posture.viewCard.fallback };
+  }
+
+  if (trimmed === "/diff") {
+    const diff = diffLatestSnapshots(store.dataDir);
+    return { replyText: diff.viewCard.fallback };
   }
 
   if (trimmed === "/test_push") {
