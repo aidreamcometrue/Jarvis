@@ -58,12 +58,13 @@ npm start
 npm run bench
 npm run sweep
 
-# 3. 运行 30 项 Runtime Conformance 铁律、零依赖安全体检与全量测试
+# 3. 运行 32 项 Runtime Conformance 铁律、一键环境体检与全量测试
 npm run audit
+npm run doctor
 npm run conformance
 npm test
 
-# 4. 一键导出 V1.6 系统健康报告、历史基线回归对比与脱敏 SHA-256 备份 / 恢复
+# 4. 一键导出 V1.7 系统健康报告、历史基线回归对比与脱敏 SHA-256 备份 / 恢复
 npm run report
 npm run diff
 npm run backup
@@ -79,6 +80,7 @@ iPhone 专注模式自动上报配置详见：[ios/JarvisBridge/SHORTCUTS_SETUP.
 ## 四、目录结构与每日开发日志
 
 - `src/memory/subtractionCurator.ts` — 减法整理器（V0.8 独家特性：扫描过期记忆、僵尸待办与高频静音规则，强保护红线边界，一键可逆归档防臃肿）
+- `src/runtime/doctor.ts` — 一键 6 项环境与运行态自检（V1.7：`npm run doctor` / `GET /api/doctor` / `/doctor`，核验 Node 22、SQLite、目录、模型兜底、安全姿态与零误打扰门禁）
 - `src/eval/diffReport.ts` — 评测基线快照回归对比器（V1.6：`npm run diff` / `GET /api/report/diff` / `/diff`，自动检出 FPIR 上升、铁律退化与显著延迟劣化，屏蔽亚毫秒抖动误报）
 - `src/proactive/thresholdCalibrator.ts` — 线上线下联合阈值标定器（V1.5：结合手机真实负反馈与 50 场景离线安全窗提出可解释调参建议，严守 0% FPIR 底线）
 - `src/runtime/securityPosture.ts` — 运行态安全姿态自检（V1.5：`GET /api/security/posture` / `/security`，一键核验鉴权口令、聊天白名单、无状态隐私、备份新鲜度与 FinOps 护栏，零密钥泄露）

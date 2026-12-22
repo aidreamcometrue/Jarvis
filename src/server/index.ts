@@ -15,6 +15,7 @@ import { McpToolRegistry } from "../mcp/registry.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { calibrateUtilityThreshold } from "../proactive/thresholdCalibrator.ts";
 import { runRuntimeConformance } from "../runtime/conformance.ts";
+import { runDoctorDiagnostics } from "../runtime/doctor.ts";
 import { QuietEveningScheduler } from "../runtime/quietScheduler.ts";
 import { evaluateSecurityPosture } from "../runtime/securityPosture.ts";
 import { JarvisStore } from "../storage/db.ts";
@@ -582,6 +583,11 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
       if (method === "GET" && pathname === "/api/security/posture") {
         const posture = evaluateSecurityPosture(config, activeStore);
         return sendJson(res, 200, { ok: true, posture });
+      }
+
+      if (method === "GET" && pathname === "/api/doctor") {
+        const doctor = runDoctorDiagnostics(config, activeStore);
+        return sendJson(res, 200, { ok: true, doctor });
       }
 
       if (method === "GET" && pathname === "/api/scheduler") {

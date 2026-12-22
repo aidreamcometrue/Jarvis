@@ -123,9 +123,14 @@ function renderBalance() {
         ? `<div class="card">
              <div class="card-header">
                <strong>7 日平衡与 FinOps 周览</strong>
-               <span class="badge suppress_silent">${state.weekly.totalTokens7d} tok · $${state.weekly.estimatedUsd7d.toFixed(4)}</span>
+               <span class="badge ${state.weekly.cumulativeFatigueAlert?.level === "high" ? "defer_to_digest" : "suppress_silent"}">${state.weekly.totalTokens7d} tok · $${state.weekly.estimatedUsd7d.toFixed(4)}</span>
              </div>
              <div class="muted">${escapeHtml(state.weekly.headline)}</div>
+             ${
+               state.weekly.cumulativeFatigueAlert?.active
+                 ? `<div class="muted" style="margin-top:6px;color:var(--warn);">⚠️ ${escapeHtml(state.weekly.cumulativeFatigueAlert.recommendation)}</div>`
+                 : ""
+             }
            </div>`
         : ""
     }
@@ -731,7 +736,7 @@ $("#runSweepBtn")?.addEventListener("click", async () => {
 
 $("#exportReportBtn")?.addEventListener("click", async () => {
   const box = $("#healthReportBox");
-  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 30 项 Conformance 核验...</div>`;
+  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 32 项 Conformance 核验...</div>`;
   const data = await api("/api/report?conformance=1&save=1");
   if (!data.ok || !box) return;
   const r = data.report;

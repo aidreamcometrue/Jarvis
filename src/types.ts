@@ -244,6 +244,13 @@ export interface FinOpsDecision {
   dailyTokenBudget: number;
 }
 
+export interface CumulativeFatigueAlert {
+  active: boolean;
+  level: "none" | "watch" | "high";
+  reason: string;
+  recommendation: string;
+}
+
 export interface WeeklyReviewReport {
   startDate: string;
   endDate: string;
@@ -251,6 +258,9 @@ export interface WeeklyReviewReport {
   avgSleepHours: number | null;
   workoutDays: number;
   overworkDays: number;
+  consecutiveLowSleepDays: number;
+  consecutiveOverworkDays: number;
+  cumulativeFatigueAlert: CumulativeFatigueAlert;
   totalNotified: number;
   totalDeferred: number;
   totalSuppressedNoise: number;
@@ -614,6 +624,26 @@ export interface EvalRegressionDiff {
   regressions: string[];
   warnings: string[];
   improvements: string[];
+  viewCard: JarvisViewCard;
+  markdown: string;
+}
+
+export interface DoctorCheck {
+  id: string;
+  label: string;
+  status: "pass" | "warn" | "fail";
+  detail: string;
+  fixHint?: string;
+}
+
+export interface DoctorReport {
+  ok: boolean;
+  version: string;
+  timestamp: string;
+  passCount: number;
+  warnCount: number;
+  failCount: number;
+  checks: DoctorCheck[];
   viewCard: JarvisViewCard;
   markdown: string;
 }

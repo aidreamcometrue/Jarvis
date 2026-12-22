@@ -401,7 +401,7 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
         };
       };
       assert.equal(reportJson.ok, true);
-      assert.equal(reportJson.report.version, "1.6.0");
+      assert.equal(reportJson.report.version, "1.7.0");
       assert.equal(reportJson.report.benchmark.totalCases, 50);
       assert.equal(reportJson.report.benchmark.falsePositiveInterruptionRate, 0);
       assert.ok(reportJson.report.skills.crystallizedCount >= 1);
@@ -422,6 +422,16 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       assert.equal(diffData.ok, true);
       assert.ok(["improved", "stable", "warn", "regression"].includes(diffData.diff.verdict));
       assert.equal(diffData.diff.regressions.length, 0);
+
+      // V1.7 Doctor 6-point self-diagnostics endpoint
+      const docRes = await fetch(`${base}/api/doctor`);
+      const docData = (await docRes.json()) as {
+        ok: boolean;
+        doctor: { ok: boolean; checks: unknown[] };
+      };
+      assert.equal(docData.ok, true);
+      assert.equal(docData.doctor.ok, true);
+      assert.equal(docData.doctor.checks.length, 6);
 
       // V1.2 Portable Backup Bundle API (personal_private & work_outbound privacy firewall)
       const bundlePrivRes = await fetch(`${base}/api/export/bundle?scope=personal_private`);
@@ -737,10 +747,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 30 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 32 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 30);
+    assert.equal(report.total, 32);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 30);
+    assert.equal(report.passed, 32);
   });
 });

@@ -5,6 +5,7 @@ import { diffLatestSnapshots } from "../eval/diffReport.ts";
 import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { calibrateUtilityThreshold } from "../proactive/thresholdCalibrator.ts";
+import { runDoctorDiagnostics } from "../runtime/doctor.ts";
 import { evaluateSecurityPosture } from "../runtime/securityPosture.ts";
 import { loadConfig, type JarvisConfig } from "../config.ts";
 import type { JarvisStore } from "../storage/db.ts";
@@ -243,6 +244,16 @@ export class McpToolRegistry {
         },
       },
       {
+        name: "jarvis_run_doctor",
+        description:
+          "Run 6-point environment and runtime self-diagnostics (Node 22 version, SQLite writable, data dirs, LLM fallback, security posture, and 50-scenario 0% FPIR gate).",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {},
+        },
+      },
+      {
         name: "jarvis_evaluate_interruption",
         description:
           "Ask Jarvis's Anti-Disturbance Engine whether an external agent is allowed to interrupt the user right now.",
@@ -417,6 +428,10 @@ export class McpToolRegistry {
       }
       case "jarvis_diff_eval_reports": {
         data = diffLatestSnapshots(this.store.dataDir);
+        break;
+      }
+      case "jarvis_run_doctor": {
+        data = runDoctorDiagnostics(this.config, this.store);
         break;
       }
       case "jarvis_evaluate_interruption": {

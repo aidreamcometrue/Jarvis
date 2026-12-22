@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildWeeklyReview } from "../balance/weeklyReview.ts";
+import { buildWeeklyReview, computeMaxConsecutiveDays } from "../balance/weeklyReview.ts";
 import { loadConfig } from "../config.ts";
 import { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark, runThresholdSweep } from "../eval/benchmark.ts";
@@ -21,6 +21,7 @@ import {
   writePortableBackupSnapshot,
 } from "../storage/exporter.ts";
 import { importPortableBackupBundle } from "../storage/importer.ts";
+import { runDoctorDiagnostics } from "./doctor.ts";
 import { QuietEveningScheduler } from "./quietScheduler.ts";
 import { evaluateSecurityPosture } from "./securityPosture.ts";
 
@@ -958,6 +959,66 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       name: "Eval Baseline Regression Diff Gate & Sub-ms Jitter Immunity",
       pass: c30Pass,
       detail: `reg=${regDiff.verdict}(${regDiff.regressions.length}), jitter=${jitterDiff.verdict}, slow=${slowDiff.verdict}, imp=${impDiff.verdict}`,
+    });
+
+    // C31: Multi-Day Cumulative Fatigue Streak Detection & Calendar-Gap Immunity
+    const gapStreak = computeMaxConsecutiveDays(["2026-12-10", "2026-12-12", "2026-12-15"]);
+    const adjStreak = computeMaxConsecutiveDays(["2026-12-10", "2026-12-11", "2026-12-13"]);
+    const fatTmp = mkdtempSync(path.join(os.tmpdir(), "jarvis-fatigue-"));
+    let fatWeeklyLevel = "none";
+    let fatLowSleepStreak = 0;
+    try {
+      const fatStore = new JarvisStore(fatTmp);
+      const nowMs = Date.now();
+      const d0 = new Date(nowMs - 24 * 3600 * 1000).toISOString().slice(0, 10);
+      const d1 = new Date(nowMs).toISOString().slice(0, 10);
+      for (const dt of [d0, d1]) {
+        fatStore.saveDailyTelemetry({
+          date: dt,
+          sleepHours: 5.4,
+          workoutDone: false,
+          presenceMinutes: 0,
+          energyScore: 2,
+          workHours: 9.5,
+          meetingCount: 5,
+          deepWorkMinutes: 90,
+          updatedAt: new Date(nowMs).toISOString(),
+        });
+      }
+      const fatWeekly = buildWeeklyReview(fatStore, nowMs);
+      fatWeeklyLevel = fatWeekly.cumulativeFatigueAlert.level;
+      fatLowSleepStreak = fatWeekly.consecutiveLowSleepDays;
+      fatStore.close();
+    } finally {
+      rmSync(fatTmp, { recursive: true, force: true });
+    }
+    const c31Pass =
+      gapStreak === 1 && adjStreak === 2 && fatLowSleepStreak === 2 && fatWeeklyLevel === "high";
+    checks.push({
+      id: "C31",
+      name: "Multi-Day Cumulative Fatigue Streak & Calendar-Gap Immunity",
+      pass: c31Pass,
+      detail: `gapStreak=${gapStreak}, adjStreak=${adjStreak}, lowSleepStreak=${fatLowSleepStreak}, alert=${fatWeeklyLevel}`,
+    });
+
+    // C32: One-Command Doctor 6-Point Environment & Safety Self-Diagnostics
+    const docReport = runDoctorDiagnostics(config, store);
+    const nodeChk = docReport.checks.find((c) => c.id === "node_runtime");
+    const sqlChk = docReport.checks.find((c) => c.id === "sqlite_writable");
+    const dirChk = docReport.checks.find((c) => c.id === "directories_ready");
+    const benchChk = docReport.checks.find((c) => c.id === "silence_benchmark_gate");
+    const c32Pass =
+      docReport.ok &&
+      docReport.checks.length === 6 &&
+      nodeChk?.status === "pass" &&
+      sqlChk?.status === "pass" &&
+      dirChk?.status === "pass" &&
+      benchChk?.status === "pass";
+    checks.push({
+      id: "C32",
+      name: "Doctor 6-Point Runtime Environment & Zero-FPIR Self-Check",
+      pass: c32Pass,
+      detail: `ok=${docReport.ok}, pass=${docReport.passCount}/${docReport.checks.length}, warn=${docReport.warnCount}, fail=${docReport.failCount}`,
     });
 
     store.close();
