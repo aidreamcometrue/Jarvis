@@ -1,5 +1,5 @@
-const CACHE_NAME = "jarvis-pwa-v1.4";
-const STATE_CACHE = "jarvis-state-v1.4";
+const CACHE_NAME = "jarvis-pwa-v2.0";
+const STATE_CACHE = "jarvis-state-v2.0";
 const ALLOWED_CACHES = new Set([CACHE_NAME, STATE_CACHE]);
 const STATIC_ASSETS = ["/", "/index.html", "/styles.css", "/app.js", "/manifest.json"];
 

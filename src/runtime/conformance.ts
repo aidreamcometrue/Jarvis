@@ -791,7 +791,7 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
     const htmlSrc = readFileSync(path.join(publicDir, "index.html"), "utf8");
     const appSrc = readFileSync(path.join(publicDir, "app.js"), "utf8");
     const c26Pass =
-      swSrc.includes("jarvis-pwa-v1.4") &&
+      swSrc.includes("jarvis-pwa-v2.0") &&
       swSrc.includes("caches.delete") &&
       swSrc.includes('event.request.method !== "GET"') &&
       swSrc.includes("X-Jarvis-Offline-Cache") &&
@@ -801,7 +801,7 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       id: "C26",
       name: "PWA Offline-First Service Worker Hygiene & Read-Only State Cache",
       pass: c26Pass,
-      detail: `versionedSw=${swSrc.includes("jarvis-pwa-v1.4")}, noPostCache=${swSrc.includes('event.request.method !== "GET"')}, offlineBanner=${htmlSrc.includes('id="offlineBanner"')}`,
+      detail: `versionedSw=${swSrc.includes("jarvis-pwa-v2.0")}, noPostCache=${swSrc.includes('event.request.method !== "GET"')}, offlineBanner=${htmlSrc.includes('id="offlineBanner"')}`,
     });
 
     // C27: ThresholdCalibrator Online-Offline Safety Bounds (Cold-Start, 0% FPIR Floor, Loosen & Tighten)
@@ -1019,6 +1019,146 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       name: "Doctor 6-Point Runtime Environment & Zero-FPIR Self-Check",
       pass: c32Pass,
       detail: `ok=${docReport.ok}, pass=${docReport.passCount}/${docReport.checks.length}, warn=${docReport.warnCount}, fail=${docReport.failCount}`,
+    });
+
+    // --- V2.0 Personal Agent Herder, Trust Ladder, Full-Duplex Steering & Redaction (C33 - C36) ---
+    const herder = orch.getHerderEngine();
+    const pipeline = herder.getApprovalPipeline();
+
+    // C33: Hard Guard List NEVER auto-allows even in `auto` mode and NEVER creates `always_allow` rules
+    herder.setTrustMode("auto");
+    const guardPush = pipeline.evaluateRequest({
+      agentKind: "codex",
+      project: "shop-api",
+      tool: "bash",
+      command: "git push origin main --force",
+    });
+    const guardRm = pipeline.evaluateRequest({
+      agentKind: "claude_code",
+      project: "shop-api",
+      tool: "bash",
+      command: "rm -rf ./workspace",
+    });
+    const guardSsh = pipeline.evaluateRequest({
+      agentKind: "antigravity",
+      project: "shop-api",
+      tool: "bash",
+      command: "cat ~/.ssh/id_rsa",
+    });
+    const pushResolved = pipeline.resolveByOwner(guardPush.id, "always_allow");
+    const c33Pass =
+      guardPush.guardHit &&
+      guardPush.status === "pending" &&
+      guardPush.suggestedSource === "guard" &&
+      guardRm.guardHit &&
+      guardRm.status === "pending" &&
+      guardSsh.guardHit &&
+      guardSsh.status === "pending" &&
+      pushResolved.createdRule === null;
+    checks.push({
+      id: "C33",
+      name: "Herder Hard Guard List Immunity & No Always-Allow Bypass",
+      pass: c33Pass,
+      detail: `pushGuard=${guardPush.guardHit}, rmGuard=${guardRm.guardHit}, sshGuard=${guardSsh.guardHit}, ruleBlocked=${pushResolved.createdRule === null}`,
+    });
+
+    // C34: Trust Ladder (observe -> assist -> auto), Suggestion Agreement & 1-Click Undo
+    herder.setTrustMode("observe");
+    const obsTest = pipeline.evaluateRequest({
+      agentKind: "codex",
+      project: "shop-api",
+      tool: "bash",
+      command: "npm test -- --watch=false",
+    });
+    const obsAllowed = pipeline.resolveByOwner(obsTest.id, "always_allow");
+    herder.setTrustMode("assist");
+    const assistAuto = pipeline.evaluateRequest({
+      agentKind: "codex",
+      project: "shop-api",
+      tool: "bash",
+      command: "npm test",
+    });
+    const undone = pipeline.markAutoDecisionWrong(assistAuto.id);
+    const afterUndo = pipeline.evaluateRequest({
+      agentKind: "codex",
+      project: "shop-api",
+      tool: "bash",
+      command: "npm test",
+    });
+    const c34Pass =
+      obsTest.status === "pending" &&
+      obsTest.suggestedAction === "allow" &&
+      Boolean(obsAllowed.createdRule?.active) &&
+      assistAuto.status === "auto_resolved" &&
+      assistAuto.finalSource === "rule" &&
+      undone.item.markedWrong &&
+      undone.revokedRule?.active === false &&
+      afterUndo.status === "pending";
+    checks.push({
+      id: "C34",
+      name: "Trust Ladder (observe->assist), Rule Auto-Allow & 1-Click Undo",
+      pass: c34Pass,
+      detail: `obsPending=${obsTest.status === "pending"}, assistAuto=${assistAuto.status === "auto_resolved"}, undoRevoked=${undone.revokedRule?.active === false}, reEscalated=${afterUndo.status === "pending"}`,
+    });
+
+    // C35: Full-Duplex Mid-Course Live Steering & Cross-Device Handoff Continuity
+    herder.setTrustMode("observe");
+    const dispatched = herder.dispatchSession({
+      agentKind: "codex",
+      title: "修复登录 401 并提交 PR",
+      workspace: "shop-api",
+      requestedCommand: "git push origin fix/login-401",
+    });
+    const steered = herder.steerSession(
+      dispatched.session.id,
+      "额外补齐 token 毫秒转秒的单元测试",
+      "mobile"
+    );
+    const handoff = herder.buildCrossDeviceHandoff(orch.getBalanceEngine());
+    const finished = herder.resolveApprovalAndAdvance(dispatched.approval.id, "allow");
+    const finalArtifactText =
+      finished.session?.artifactPath && existsSync(finished.session.artifactPath)
+        ? readFileSync(finished.session.artifactPath, "utf8")
+        : "";
+    const c35Pass =
+      dispatched.session.status === "waiting_approval" &&
+      steered.steeredCount === 1 &&
+      handoff.pendingApprovals.length >= 1 &&
+      handoff.recentSteers.length >= 1 &&
+      finished.session?.status === "completed_verified" &&
+      finished.session.verified &&
+      finalArtifactText.includes("额外补齐 token 毫秒转秒的单元测试");
+    checks.push({
+      id: "C35",
+      name: "Full-Duplex Mid-Course Steering & Cross-Device Handoff Continuity",
+      pass: c35Pass,
+      detail: `steered=${steered.steeredCount}, handoffPending=${handoff.pendingApprovals.length}, verified=${Boolean(finished.session?.verified)}`,
+    });
+
+    // C36: North-Star Efficiency Metrics & Zero-Leak Secret Redaction
+    const syntheticKey = ["sk", "proj", "syntheticTestToken0123456789abcdef"].join("-");
+    const secretItem = pipeline.evaluateRequest({
+      agentKind: "claude_code",
+      project: "shop-api",
+      tool: "bash",
+      command: `OPENAI_API_KEY=${syntheticKey} npm test`,
+    });
+    const hMetrics = herder.computeMetrics();
+    const redactedClean =
+      secretItem.redactedCommand.includes("«redacted»") &&
+      !secretItem.redactedCommand.includes("syntheticTestToken");
+    const c36Pass =
+      redactedClean &&
+      hMetrics.verifiedTasksCount >= 1 &&
+      hMetrics.autoHandledCount >= 1 &&
+      hMetrics.suggestionAgreementRate === 1 &&
+      hMetrics.wrongAutoDecisionCount >= 1 &&
+      hMetrics.tasksPerIntervention > 0;
+    checks.push({
+      id: "C36",
+      name: "Herder North-Star Metrics & Zero-Leak Secret Redaction",
+      pass: c36Pass,
+      detail: `redacted=${redactedClean}, tasksPerInt=${hMetrics.tasksPerIntervention}, agree=${hMetrics.suggestionAgreementRate}, savedPct=${hMetrics.interruptionsSavedPct}%`,
     });
 
     store.close();

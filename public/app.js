@@ -16,6 +16,7 @@ const state = {
   subtraction: null,
   skills: [],
   scheduler: null,
+  herder: null,
   llm: null,
   bench: null,
 };
@@ -62,10 +63,12 @@ function applyStatePayload(data) {
   state.subtraction = data.subtraction || null;
   state.skills = data.skills || [];
   state.scheduler = data.scheduler || null;
+  state.herder = data.herder || null;
   state.llm = data.llm;
 
   $("#modeSelect").value = state.context.mode;
   renderChat();
+  renderHerder();
   renderProactiveBanner();
   renderBalance();
   renderDiaryAndProfile();
@@ -89,6 +92,204 @@ async function refreshState() {
       const cached = localStorage.getItem("jarvis_last_state_v1");
       if (cached) applyStatePayload(JSON.parse(cached));
     } catch {}
+  }
+}
+
+function renderHerder() {
+  const h = state.herder;
+  if (!h) return;
+
+  const trustSel = $("#trustModeSelect");
+  if (trustSel) trustSel.value = h.trustMode || "observe";
+
+  const kpis = $("#herderKpis");
+  const m = h.metrics;
+  if (kpis && m) {
+    const agreeLabel =
+      m.suggestionAgreementRate === null
+        ? "采样中"
+        : `${(m.suggestionAgreementRate * 100).toFixed(0)}%`;
+    kpis.innerHTML = `
+      <div class="kpi">
+        <div class="kpi-label">单位介入有效产出</div>
+        <div class="kpi-value" style="color:var(--ok);">${m.tasksPerIntervention}</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">自动省打扰比例</div>
+        <div class="kpi-value">${m.interruptionsSavedPct}%</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">建议一致率 (${m.agreementSampleSize})</div>
+        <div class="kpi-value">${agreeLabel}</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">生效规则 / 误判撤销</div>
+        <div class="kpi-value">${m.activeRulesCount} / ${m.wrongAutoDecisionCount}</div>
+      </div>
+    `;
+  }
+
+  const handoffBox = $("#herderHandoffBox");
+  if (handoffBox && h.handoff) {
+    handoffBox.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <strong>跨端一句接续（Super Input → Mini Output）</strong>
+          <span class="badge notify">${escapeHtml(h.trustMode)}</span>
+        </div>
+        <div>${escapeHtml(h.handoff.oneLineResumePrompt)}</div>
+        <div class="muted" style="margin-top:4px;">${escapeHtml(h.handoff.headline)}</div>
+      </div>
+    `;
+  }
+
+  const agentsBox = $("#herderAgentsBox");
+  if (agentsBox && Array.isArray(h.agents)) {
+    agentsBox.innerHTML = `
+      <div class="card" style="display:flex;flex-wrap:wrap;gap:6px;">
+        ${h.agents
+          .map(
+            (a) =>
+              `<span class="badge ${a.installed ? "notify" : "suppress_silent"}">${a.installed ? "●" : "○"} ${escapeHtml(a.label)}</span>`
+          )
+          .join("")}
+      </div>
+    `;
+  }
+
+  const approvalsBox = $("#herderApprovalsBox");
+  if (approvalsBox) {
+    const pending = h.pendingApprovals || [];
+    const recentAuto = (h.recentApprovals || []).filter((a) => a.status === "auto_resolved").slice(0, 3);
+    if (pending.length === 0 && recentAuto.length === 0) {
+      approvalsBox.innerHTML = `<div class="card muted">当前无待拍板审批。所有常规命令将按「硬护栏 → 规则 → 先例 → 本人」管道自动评估。</div>`;
+    } else {
+      approvalsBox.innerHTML = [
+        ...pending.map(
+          (a) => `
+          <div class="proactive-card">
+            <div class="proactive-meta">
+              <span>Needs Your OK · ${escapeHtml(a.agentKind)} · risk=${escapeHtml(a.risk)}${a.guardHit ? " · 硬护栏" : ""}</span>
+              <span class="mono">${escapeHtml(a.id)}</span>
+            </div>
+            <div class="proactive-title mono">${escapeHtml(a.redactedCommand)}</div>
+            <div class="proactive-body">${escapeHtml(a.suggestedReason)}</div>
+            <div class="feedback-row">
+              <button class="fb-btn good" data-hapr="${escapeHtml(a.id)}" data-hdec="allow">允许本次</button>
+              ${
+                a.guardHit
+                  ? ""
+                  : `<button class="fb-btn" data-hapr="${escapeHtml(a.id)}" data-hdec="always_allow">同类总是允许</button>`
+              }
+              <button class="fb-btn mute" data-hapr="${escapeHtml(a.id)}" data-hdec="deny">拒绝</button>
+            </div>
+          </div>
+        `
+        ),
+        ...recentAuto.map(
+          (a) => `
+          <div class="card">
+            <div class="card-header">
+              <span><span class="badge notify">自动放行 · ${escapeHtml(a.finalSource || "rule")}</span> <strong class="mono">${escapeHtml(a.commandHead)}</strong></span>
+              ${
+                a.markedWrong
+                  ? `<span class="badge suppress_silent">已撤销</span>`
+                  : `<button class="del-btn" data-hundo="${escapeHtml(a.id)}">标记误判并撤销</button>`
+              }
+            </div>
+            <div class="muted">${escapeHtml(a.suggestedReason)}</div>
+          </div>
+        `
+        ),
+      ].join("");
+
+      approvalsBox.querySelectorAll("[data-hapr]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await api(`/api/herder/approvals/${btn.dataset.hapr}/resolve`, {
+            method: "POST",
+            body: JSON.stringify({ decision: btn.dataset.hdec }),
+          });
+          await refreshState();
+        });
+      });
+
+      approvalsBox.querySelectorAll("[data-hundo]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await api(`/api/herder/approvals/${btn.dataset.hundo}/undo`, {
+            method: "POST",
+            body: "{}",
+          });
+          await refreshState();
+        });
+      });
+    }
+  }
+
+  const sessionsBox = $("#herderSessionsBox");
+  if (sessionsBox) {
+    const list = h.sessions || [];
+    if (list.length === 0) {
+      sessionsBox.innerHTML = `<div class="card muted">暂无主管看板任务。在上方派发任务，或在对话里说「派给 Codex：修复登录 401 并补单测」。</div>`;
+    } else {
+      sessionsBox.innerHTML = list
+        .slice(0, 8)
+        .map(
+          (s) => `
+          <div class="card">
+            <div class="card-header">
+              <span><span class="badge ${s.status === "completed_verified" ? "notify" : s.status === "waiting_approval" ? "defer_to_digest" : "suppress_silent"}">${escapeHtml(s.agentKind)} · ${escapeHtml(s.status)}</span> <strong>${escapeHtml(s.title)}</strong></span>
+              <button class="del-btn" data-hsteer="${escapeHtml(s.id)}">插话纠偏</button>
+            </div>
+            <div class="muted">${escapeHtml(s.summary)}</div>
+            <div class="mono muted" style="margin-top:4px;">${escapeHtml(s.id)} · 插话 ${s.steeredCount} 次 · 验收=${s.verified ? "✅" : "待完成"}</div>
+          </div>
+        `
+        )
+        .join("");
+
+      sessionsBox.querySelectorAll("[data-hsteer]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const text = prompt("输入全双工实时插话指令（追加要求或调整方向，无需重启任务）：");
+          if (!text || !text.trim()) return;
+          await api(`/api/herder/sessions/${btn.dataset.hsteer}/steer`, {
+            method: "POST",
+            body: JSON.stringify({ instruction: text.trim(), sourceDevice: "mobile" }),
+          });
+          await refreshState();
+        });
+      });
+    }
+  }
+
+  const rulesBox = $("#herderRulesBox");
+  if (rulesBox) {
+    const rules = h.rules || [];
+    if (rules.length === 0) {
+      rulesBox.innerHTML = `<div class="card muted">暂无长期自动规则。点击审批卡「同类总是允许」后，规则会透明展示在此并支持一键撤销。</div>`;
+    } else {
+      rulesBox.innerHTML = rules
+        .map(
+          (r) => `
+          <div class="card">
+            <div class="card-header">
+              <span><strong>${escapeHtml(r.agentKind)}</strong> · <span class="mono">${escapeHtml(r.commandHead)}</span> → <span class="badge notify">${escapeHtml(r.action)}</span></span>
+              <button class="del-btn" data-hrevoke="${escapeHtml(r.id)}">撤销规则</button>
+            </div>
+            <div class="muted mono">${escapeHtml(r.id)} · project=${escapeHtml(r.project)}</div>
+          </div>
+        `
+        )
+        .join("");
+      rulesBox.querySelectorAll("[data-hrevoke]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await api(`/api/herder/rules/${btn.dataset.hrevoke}/revoke`, {
+            method: "POST",
+            body: "{}",
+          });
+          await refreshState();
+        });
+      });
+    }
   }
 }
 
@@ -581,6 +782,34 @@ $("#modeSelect").addEventListener("change", async (e) => {
   await refreshState();
 });
 
+$("#trustModeSelect")?.addEventListener("change", async (e) => {
+  await api("/api/herder/mode", {
+    method: "POST",
+    body: JSON.stringify({ mode: e.target.value }),
+  });
+  await refreshState();
+});
+
+$("#herderDispatchForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const titleEl = $("#herderTitleInput");
+  const cmdEl = $("#herderCmdInput");
+  const title = titleEl.value.trim();
+  if (!title) return;
+  const requestedCommand = cmdEl.value.trim();
+  titleEl.value = "";
+  cmdEl.value = "";
+  await api("/api/herder/sessions", {
+    method: "POST",
+    body: JSON.stringify({
+      agentKind: $("#herderAgentSelect").value,
+      title,
+      requestedCommand: requestedCommand || undefined,
+    }),
+  });
+  await refreshState();
+});
+
 $("#chatForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const input = $("#chatInput");
@@ -736,7 +965,7 @@ $("#runSweepBtn")?.addEventListener("click", async () => {
 
 $("#exportReportBtn")?.addEventListener("click", async () => {
   const box = $("#healthReportBox");
-  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 32 项 Conformance 核验...</div>`;
+  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 36 项 Conformance 核验...</div>`;
   const data = await api("/api/report?conformance=1&save=1");
   if (!data.ok || !box) return;
   const r = data.report;

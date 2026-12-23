@@ -185,6 +185,18 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
           subtraction: orchestrator.getSubtractionCurator().audit(),
           skills: activeStore.listCrystallizedSkills(20),
           scheduler: scheduler.getStatus(),
+          herder: {
+            trustMode: orchestrator.getHerderEngine().getTrustMode(),
+            agents: orchestrator.getHerderEngine().detectInstalledAgents(),
+            sessions: activeStore.listHerderSessions(20),
+            pendingApprovals: activeStore.listApprovalItems(20, true),
+            recentApprovals: activeStore.listApprovalItems(20, false),
+            rules: activeStore.listApprovalRules(true),
+            metrics: orchestrator.getHerderEngine().computeMetrics(),
+            handoff: orchestrator
+              .getHerderEngine()
+              .buildCrossDeviceHandoff(orchestrator.getBalanceEngine()),
+          },
           mcpTools: mcp.listTools(),
           llm: {
             provider: config.llmProvider,
@@ -588,6 +600,179 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
       if (method === "GET" && pathname === "/api/doctor") {
         const doctor = runDoctorDiagnostics(config, activeStore);
         return sendJson(res, 200, { ok: true, doctor });
+      }
+
+      // --- V2.0 Personal Agent Herder, Approval Pipeline & Full-Duplex Steering APIs ---
+      if (method === "GET" && pathname === "/api/herder/state") {
+        const herder = orchestrator.getHerderEngine();
+        return sendJson(res, 200, {
+          ok: true,
+          herder: {
+            trustMode: herder.getTrustMode(),
+            agents: herder.detectInstalledAgents(),
+            sessions: activeStore.listHerderSessions(30),
+            pendingApprovals: activeStore.listApprovalItems(30, true),
+            recentApprovals: activeStore.listApprovalItems(30, false),
+            rules: activeStore.listApprovalRules(true),
+            metrics: herder.computeMetrics(),
+            handoff: herder.buildCrossDeviceHandoff(orchestrator.getBalanceEngine()),
+          },
+        });
+      }
+
+      if (method === "GET" && pathname === "/api/herder/handoff") {
+        const handoff = orchestrator
+          .getHerderEngine()
+          .buildCrossDeviceHandoff(orchestrator.getBalanceEngine());
+        return sendJson(res, 200, { ok: true, handoff });
+      }
+
+      if (method === "POST" && pathname === "/api/herder/mode") {
+        const body = await readBody(req);
+        const mode =
+          body.mode === "assist" || body.mode === "auto" ? body.mode : "observe";
+        orchestrator.getHerderEngine().setTrustMode(mode);
+        return sendJson(res, 200, { ok: true, trustMode: mode });
+      }
+
+      if (method === "POST" && pathname === "/api/herder/sessions") {
+        const body = await readBody(req);
+        const title = String(body.title || "").trim();
+        if (!title) {
+          return sendJson(res, 400, { ok: false, error: "title is required" });
+        }
+        const rawAgent = String(body.agentKind || "codex");
+        const agentKind =
+          rawAgent === "claude_code" ||
+          rawAgent === "codex" ||
+          rawAgent === "antigravity" ||
+          rawAgent === "pi" ||
+          rawAgent === "jarvis_local"
+            ? rawAgent
+            : "codex";
+        const out = orchestrator.getHerderEngine().dispatchSession({
+          agentKind,
+          title,
+          goal: typeof body.goal === "string" ? body.goal : undefined,
+          workspace: typeof body.workspace === "string" ? body.workspace : undefined,
+          domain: body.domain === "life" ? "life" : "work",
+          requestedCommand:
+            typeof body.requestedCommand === "string" ? body.requestedCommand : undefined,
+          tool: typeof body.tool === "string" ? body.tool : undefined,
+        });
+        return sendJson(res, 200, { ok: true, ...out });
+      }
+
+      if (
+        method === "POST" &&
+        pathname.startsWith("/api/herder/sessions/") &&
+        pathname.endsWith("/steer")
+      ) {
+        const sessionId = pathname.slice("/api/herder/sessions/".length, -"/steer".length);
+        const body = await readBody(req);
+        const instruction = String(body.instruction || "").trim();
+        if (!instruction) {
+          return sendJson(res, 400, { ok: false, error: "instruction is required" });
+        }
+        const sourceDevice =
+          body.sourceDevice === "desktop" || body.sourceDevice === "bot"
+            ? body.sourceDevice
+            : "mobile";
+        try {
+          const session = orchestrator
+            .getHerderEngine()
+            .steerSession(sessionId, instruction, sourceDevice);
+          return sendJson(res, 200, { ok: true, session });
+        } catch (e) {
+          return sendJson(res, 404, {
+            ok: false,
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
+      }
+
+      if (method === "POST" && pathname === "/api/herder/approvals") {
+        const body = await readBody(req);
+        const command = String(body.command || "").trim();
+        if (!command) {
+          return sendJson(res, 400, { ok: false, error: "command is required" });
+        }
+        const rawAgent = String(body.agentKind || "codex");
+        const agentKind =
+          rawAgent === "claude_code" ||
+          rawAgent === "codex" ||
+          rawAgent === "antigravity" ||
+          rawAgent === "pi" ||
+          rawAgent === "jarvis_local"
+            ? rawAgent
+            : "codex";
+        const item = orchestrator
+          .getHerderEngine()
+          .getApprovalPipeline()
+          .evaluateRequest({
+            sessionId: typeof body.sessionId === "string" ? body.sessionId : null,
+            agentKind,
+            project: String(body.project || "default-workspace"),
+            tool: String(body.tool || "bash"),
+            command,
+          });
+        return sendJson(res, 200, { ok: true, item });
+      }
+
+      if (
+        method === "POST" &&
+        pathname.startsWith("/api/herder/approvals/") &&
+        pathname.endsWith("/resolve")
+      ) {
+        const itemId = pathname.slice("/api/herder/approvals/".length, -"/resolve".length);
+        const body = await readBody(req);
+        const decision =
+          body.decision === "allow" ||
+          body.decision === "always_allow" ||
+          body.decision === "always_deny"
+            ? body.decision
+            : "deny";
+        try {
+          const out = orchestrator
+            .getHerderEngine()
+            .resolveApprovalAndAdvance(itemId, decision);
+          return sendJson(res, 200, { ok: true, ...out });
+        } catch (e) {
+          return sendJson(res, 404, {
+            ok: false,
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
+      }
+
+      if (
+        method === "POST" &&
+        pathname.startsWith("/api/herder/approvals/") &&
+        pathname.endsWith("/undo")
+      ) {
+        const itemId = pathname.slice("/api/herder/approvals/".length, -"/undo".length);
+        try {
+          const out = orchestrator
+            .getHerderEngine()
+            .getApprovalPipeline()
+            .markAutoDecisionWrong(itemId);
+          return sendJson(res, 200, { ok: true, ...out });
+        } catch (e) {
+          return sendJson(res, 404, {
+            ok: false,
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
+      }
+
+      if (
+        method === "POST" &&
+        pathname.startsWith("/api/herder/rules/") &&
+        pathname.endsWith("/revoke")
+      ) {
+        const ruleId = pathname.slice("/api/herder/rules/".length, -"/revoke".length);
+        const revoked = activeStore.revokeApprovalRule(ruleId);
+        return sendJson(res, revoked ? 200 : 404, { ok: Boolean(revoked), rule: revoked });
       }
 
       if (method === "GET" && pathname === "/api/scheduler") {

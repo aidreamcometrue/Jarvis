@@ -337,7 +337,7 @@ html, body {
 
 .tabbar {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   border-top: 1px solid var(--border);
   background: var(--bg);
   padding-bottom: env(safe-area-inset-bottom);

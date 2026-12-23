@@ -401,7 +401,7 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
         };
       };
       assert.equal(reportJson.ok, true);
-      assert.equal(reportJson.report.version, "1.7.0");
+      assert.equal(reportJson.report.version, "2.0.0");
       assert.equal(reportJson.report.benchmark.totalCases, 50);
       assert.equal(reportJson.report.benchmark.falsePositiveInterruptionRate, 0);
       assert.ok(reportJson.report.skills.crystallizedCount >= 1);
@@ -432,6 +432,63 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       assert.equal(docData.ok, true);
       assert.equal(docData.doctor.ok, true);
       assert.equal(docData.doctor.checks.length, 6);
+
+      // V2.0 Herder Multi-Agent Dispatch -> Full-Duplex Steer -> Approval Resolve -> Cross-Device Handoff
+      const herdCreateRes = await fetch(`${base}/api/herder/sessions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          agentKind: "codex",
+          title: "修复登录 401 并提交 PR",
+          requestedCommand: "git push origin fix/401",
+        }),
+      });
+      const herdCreate = (await herdCreateRes.json()) as {
+        ok: boolean;
+        session: { id: string; status: string };
+        approval: { id: string; guardHit: boolean; status: string };
+      };
+      assert.equal(herdCreate.ok, true);
+      assert.equal(herdCreate.session.status, "waiting_approval");
+      assert.equal(herdCreate.approval.guardHit, true);
+
+      const herdSteerRes = await fetch(`${base}/api/herder/sessions/${herdCreate.session.id}/steer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instruction: "补齐边界单测", sourceDevice: "mobile" }),
+      });
+      const herdSteer = (await herdSteerRes.json()) as {
+        ok: boolean;
+        session: { steeredCount: number };
+      };
+      assert.equal(herdSteer.ok, true);
+      assert.equal(herdSteer.session.steeredCount, 1);
+
+      const herdResolveRes = await fetch(
+        `${base}/api/herder/approvals/${herdCreate.approval.id}/resolve`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decision: "allow" }),
+        }
+      );
+      const herdResolve = (await herdResolveRes.json()) as {
+        ok: boolean;
+        createdRule: unknown;
+        session: { status: string; verified: boolean };
+      };
+      assert.equal(herdResolve.ok, true);
+      assert.equal(herdResolve.createdRule, null);
+      assert.equal(herdResolve.session.status, "completed_verified");
+      assert.equal(herdResolve.session.verified, true);
+
+      const handoffRes = await fetch(`${base}/api/herder/handoff`);
+      const handoffData = (await handoffRes.json()) as {
+        ok: boolean;
+        handoff: { oneLineResumePrompt: string };
+      };
+      assert.equal(handoffData.ok, true);
+      assert.ok(handoffData.handoff.oneLineResumePrompt.length > 0);
 
       // V1.2 Portable Backup Bundle API (personal_private & work_outbound privacy firewall)
       const bundlePrivRes = await fetch(`${base}/api/export/bundle?scope=personal_private`);
@@ -747,10 +804,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 32 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 36 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 32);
+    assert.equal(report.total, 36);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 32);
+    assert.equal(report.passed, 36);
   });
 });

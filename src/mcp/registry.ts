@@ -254,6 +254,26 @@ export class McpToolRegistry {
         },
       },
       {
+        name: "jarvis_get_herder_board",
+        description:
+          "Inspect the V2.0 Personal Agent Herder live multi-agent board, trust ladder mode, pending approvals, active rules, and North-Star efficiency metrics.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {},
+        },
+      },
+      {
+        name: "jarvis_get_cross_device_handoff",
+        description:
+          "Synthesize a Super-Input-to-Mini-Output cross-device handoff brief so the user can switch from desktop to mobile with one sentence.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {},
+        },
+      },
+      {
         name: "jarvis_evaluate_interruption",
         description:
           "Ask Jarvis's Anti-Disturbance Engine whether an external agent is allowed to interrupt the user right now.",
@@ -432,6 +452,24 @@ export class McpToolRegistry {
       }
       case "jarvis_run_doctor": {
         data = runDoctorDiagnostics(this.config, this.store);
+        break;
+      }
+      case "jarvis_get_herder_board": {
+        const h = this.orchestrator.getHerderEngine();
+        data = {
+          trustMode: h.getTrustMode(),
+          agents: h.detectInstalledAgents(),
+          sessions: this.store.listHerderSessions(20),
+          pendingApprovals: this.store.listApprovalItems(20, true),
+          activeRules: this.store.listApprovalRules(true),
+          metrics: h.computeMetrics(),
+        };
+        break;
+      }
+      case "jarvis_get_cross_device_handoff": {
+        data = this.orchestrator
+          .getHerderEngine()
+          .buildCrossDeviceHandoff(this.orchestrator.getBalanceEngine());
         break;
       }
       case "jarvis_evaluate_interruption": {

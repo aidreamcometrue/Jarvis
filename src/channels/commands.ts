@@ -59,6 +59,11 @@ export async function handleChannelInput(
         "/done <id前缀> — 标记承诺完成",
         "/job <重任务标题> — 异步拉起带断点续传与独立验收的后台重任务",
         "/jobs — 查看后台重任务断点进度与 Verifier 证据状态",
+        "/board — 查看个人主管（Herder）多 Agent 看板、信任阶梯与单位介入效率",
+        "/herd <codex|claude|agy|pi|jarvis> <任务> — 派发任务给本地智能体并走独立审批管道",
+        "/steer <hs_id> <插话要求> — 全双工实时插话改向（不中断重启）",
+        "/trust <observe|assist|auto> — 切换信任阶梯（观察 / 规则辅助 / 自动低危）",
+        "/handoff — 生成跨端一句接续简报（Super Input → Mini Output）",
         "/prune — 减法体检：识别过期记忆、僵尸待办与高频静音规则（不删红线边界）",
         "/skills — 查看已从验收通过重任务沉淀的复用 Skill",
         "/match <任务描述> — 检索可复用的同域已验收 Skill 模板",
@@ -72,7 +77,7 @@ export async function handleChannelInput(
         "/sweep — 扫描多组效用阈值，输出 FPIR vs 高价值命中率 Pareto 权衡表",
         "/calibrate — 联合线上负反馈与离线安全窗，输出个性化阈值调参建议",
         "/security — 一键自检运行态安全姿态（白名单 / 鉴权口令 / 备份新鲜度，零密钥输出）",
-        "/report — 导出 V1.7 端到端健康与评测总卡（含 32 项铁律 + 50 场景 + FinOps）",
+        "/report — 导出 V2.0 端到端健康与评测总卡（含 36 项铁律 + 50 场景 + FinOps）",
         "/diff — 对比最新两份历史评测基线快照，自动检出 FPIR / 延迟 / 铁律退化",
         "/doctor — 运行 6 项一键环境与运行态自检（Node / SQLite / 目录 / 安全 / 零误打扰门禁）",
         "/scheduler — 查看晚间静默调度器窗口与近期自动整合记录",
@@ -388,6 +393,80 @@ export async function handleChannelInput(
   if (trimmed === "/doctor") {
     const doc = runDoctorDiagnostics(config, store);
     return { replyText: doc.viewCard.fallback };
+  }
+
+  if (trimmed === "/board") {
+    const h = orchestrator.getHerderEngine();
+    const m = h.computeMetrics();
+    const sessions = store.listHerderSessions(6);
+    const pending = store.listApprovalItems(5, true);
+    return {
+      replyText: [
+        `🧭 个人主管看板（模式 ${m.trustMode} · 验收任务 ${m.verifiedTasksCount} · 单位介入产出 ${m.tasksPerIntervention}）`,
+        `- 自动省打扰：${m.interruptionsSavedPct}%（${m.autoHandledCount}/${m.totalEvaluatedApprovals}）| 建议一致率：${m.suggestionAgreementRate === null ? "采样中" : `${(m.suggestionAgreementRate * 100).toFixed(1)}%`}`,
+        `- 待拍板审批：${pending.length} 项 | 生效规则：${m.activeRulesCount} 条`,
+        ...(sessions.length === 0
+          ? ["- 当前看板为空（可用 /herd codex <任务> 派发）"]
+          : sessions.map(
+              (s) =>
+                `- [${s.status}] ${s.agentKind} · ${s.title} (${s.id}${s.steeredCount > 0 ? ` · 插话${s.steeredCount}次` : ""})`
+            )),
+      ].join("\n"),
+    };
+  }
+
+  if (trimmed === "/handoff") {
+    const brief = orchestrator
+      .getHerderEngine()
+      .buildCrossDeviceHandoff(orchestrator.getBalanceEngine());
+    return { replyText: brief.viewCard.fallback };
+  }
+
+  if (trimmed.startsWith("/trust ")) {
+    const raw = trimmed.slice(7).trim().toLowerCase();
+    if (raw !== "observe" && raw !== "assist" && raw !== "auto") {
+      return { replyText: "用法：/trust <observe|assist|auto>" };
+    }
+    orchestrator.getHerderEngine().setTrustMode(raw);
+    return {
+      replyText: `已切换主管信任阶梯为：${raw}（硬安全护栏在任何模式下均强制人工确认）。`,
+    };
+  }
+
+  if (trimmed.startsWith("/herd ")) {
+    const m = trimmed.match(/^\/herd\s+(codex|claude|agy|antigravity|pi|jarvis)\s+(.+)$/i);
+    if (!m) {
+      return { replyText: "用法：/herd <codex|claude|agy|pi|jarvis> <任务描述>" };
+    }
+    const raw = m[1].toLowerCase();
+    const agentKind =
+      raw === "codex"
+        ? "codex"
+        : raw === "claude"
+          ? "claude_code"
+          : raw === "agy" || raw === "antigravity"
+            ? "antigravity"
+            : raw === "pi"
+              ? "pi"
+              : "jarvis_local";
+    const { session } = orchestrator.getHerderEngine().dispatchSession({
+      agentKind,
+      title: m[2].trim(),
+    });
+    return { replyText: `已派发 ${session.id} (${session.agentKind})：${session.summary}` };
+  }
+
+  if (trimmed.startsWith("/steer ")) {
+    const m = trimmed.match(/^\/steer\s+(hs_[a-z0-9-]+)\s+(.+)$/i);
+    if (!m) {
+      return { replyText: "用法：/steer <hs_id> <实时插话纠偏指令>" };
+    }
+    try {
+      const s = orchestrator.getHerderEngine().steerSession(m[1], m[2], "bot");
+      return { replyText: `✓ 全双工插话已同步至 ${s.id}：${s.summary}` };
+    } catch (e) {
+      return { replyText: `插话失败：${e instanceof Error ? e.message : String(e)}` };
+    }
   }
 
   if (trimmed === "/test_push") {

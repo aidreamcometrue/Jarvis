@@ -41,9 +41,59 @@
         <div id="chatStream" class="chat-stream"></div>
         <form id="chatForm" class="composer">
           <button type="button" id="voiceBtn" class="icon-btn" title="语音输入">🎙</button>
-          <input id="chatInput" type="text" autocomplete="off" placeholder="直接对 Jarvis 说（如：我去健身了 / 写今天日记 / 记住别推促销）" />
+          <input id="chatInput" type="text" autocomplete="off" placeholder="直接说（如：派给 Codex：修 401 / 切到手机接着做 / 我去健身了）" />
           <button type="submit" class="send-btn">发送</button>
         </form>
+      </section>
+
+      <!-- Tab 2: V2.0 Personal Agent Herder Command Center -->
+      <section id="view-herder" class="view">
+        <div class="section-head">
+          <h2>个人主管看板（Herder）</h2>
+          <select id="trustModeSelect" class="mode-pill" aria-label="信任阶梯模式">
+            <option value="observe">observe · 仅观察建议</option>
+            <option value="assist">assist · 仅执行规则</option>
+            <option value="auto">auto · 规则+高置信先例</option>
+          </select>
+        </div>
+        <div id="herderKpis" class="kpi-grid"></div>
+        <div id="herderHandoffBox" class="card-stack"></div>
+
+        <div class="section-head" style="margin-top: 14px;">
+          <h2>本机已探测智能体与派发</h2>
+        </div>
+        <div id="herderAgentsBox" class="card-stack"></div>
+        <form id="herderDispatchForm" class="card commit-form" style="margin-top: 8px;">
+          <div class="btn-row">
+            <select id="herderAgentSelect" class="mode-pill">
+              <option value="codex">Codex CLI</option>
+              <option value="claude_code">Claude Code</option>
+              <option value="antigravity">Antigravity CLI</option>
+              <option value="pi">Pi Agent</option>
+              <option value="jarvis_local">Jarvis Local</option>
+            </select>
+            <input id="herderCmdInput" type="text" placeholder="可选命令（默认智能推断，如 npm test / git push）" style="flex:1;" />
+          </div>
+          <div class="btn-row" style="margin-top: 8px;">
+            <input id="herderTitleInput" type="text" placeholder="一句话派发任务（支持全双工随时插话改向）..." style="flex:1;" />
+            <button type="submit" class="send-btn">派发</button>
+          </div>
+        </form>
+
+        <div class="section-head" style="margin-top: 14px;">
+          <h2>待拍板审批（三权分立 · 硬护栏）</h2>
+        </div>
+        <div id="herderApprovalsBox" class="card-stack"></div>
+
+        <div class="section-head" style="margin-top: 14px;">
+          <h2>活跃多智能体会话（实时插话纠偏）</h2>
+        </div>
+        <div id="herderSessionsBox" class="card-stack"></div>
+
+        <div class="section-head" style="margin-top: 14px;">
+          <h2>已生效审批规则（一键撤销 Undo）</h2>
+        </div>
+        <div id="herderRulesBox" class="card-stack"></div>
       </section>
 
       <!-- Tab 2: Life × Work Balance & Gentle Momentum -->
@@ -163,6 +213,7 @@
 
     <nav class="tabbar">
       <button class="tab active" data-tab="chat">对话</button>
+      <button class="tab" data-tab="herder">主管看板</button>
       <button class="tab" data-tab="balance">平衡推进</button>
       <button class="tab" data-tab="diary">日记画像</button>
       <button class="tab" data-tab="bench">Trace评测</button>

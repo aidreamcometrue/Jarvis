@@ -2,6 +2,8 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type {
+  ApprovalItem,
+  ApprovalRule,
   BackgroundJob,
   ChatMessage,
   CommitmentItem,
@@ -12,6 +14,8 @@ import type {
   DiaryEntry,
   FeedbackSignal,
   FinOpsUsageRecord,
+  HerderSession,
+  HerderTrustMode,
   MemoryFact,
   PendingAsk,
   ProactiveCategory,
@@ -224,6 +228,70 @@ export class JarvisStore {
         status TEXT NOT NULL,
         summary TEXT NOT NULL,
         created_at TEXT NOT NULL
+      );
+
+      -- V2.0 Herder trust-ladder mode, multi-agent sessions, approval rules & decision memory
+      CREATE TABLE IF NOT EXISTS herder_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS herder_sessions (
+        id TEXT PRIMARY KEY,
+        agent_kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        goal TEXT NOT NULL,
+        workspace TEXT NOT NULL,
+        domain TEXT NOT NULL,
+        status TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        steered_count INTEGER NOT NULL DEFAULT 0,
+        steer_log_json TEXT NOT NULL,
+        pending_approval_id TEXT,
+        artifact_path TEXT,
+        verified INTEGER NOT NULL DEFAULT 0,
+        sources_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS approval_rules (
+        id TEXT PRIMARY KEY,
+        agent_kind TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        command_head TEXT NOT NULL,
+        project TEXT NOT NULL,
+        action TEXT NOT NULL,
+        created_from_item_id TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        revoked_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS approval_items (
+        id TEXT PRIMARY KEY,
+        session_id TEXT,
+        agent_kind TEXT NOT NULL,
+        project TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        command_head TEXT NOT NULL,
+        redacted_command TEXT NOT NULL,
+        risk TEXT NOT NULL,
+        guard_hit INTEGER NOT NULL DEFAULT 0,
+        trust_mode_at_eval TEXT NOT NULL,
+        suggested_action TEXT NOT NULL,
+        suggested_source TEXT NOT NULL,
+        suggested_confidence REAL NOT NULL,
+        suggested_reason TEXT NOT NULL,
+        matched_rule_id TEXT,
+        precedent_ids_json TEXT NOT NULL,
+        final_action TEXT,
+        final_source TEXT,
+        status TEXT NOT NULL,
+        marked_wrong INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        resolved_at TEXT
       );
     `);
 
@@ -1143,6 +1211,225 @@ export class JarvisStore {
       status: r.status as QuietSchedulerRun["status"],
       summary: String(r.summary),
       createdAt: String(r.created_at),
+    }));
+  }
+
+  // --- V2.0 Herder Trust-Ladder, Multi-Agent Sessions & Decision Memory ---
+
+  public getHerderTrustMode(): HerderTrustMode {
+    const row = this.db
+      .prepare(`SELECT value FROM herder_settings WHERE key = 'trust_mode'`)
+      .get() as Record<string, unknown> | undefined;
+    const val = row ? String(row.value) : "observe";
+    return val === "assist" || val === "auto" ? val : "observe";
+  }
+
+  public setHerderTrustMode(mode: HerderTrustMode): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO herder_settings (key, value, updated_at)
+         VALUES ('trust_mode', ?, ?)`
+      )
+      .run(mode, new Date().toISOString());
+  }
+
+  public saveHerderSession(session: HerderSession): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO herder_sessions
+         (id, agent_kind, title, goal, workspace, domain, status, summary, steered_count,
+          steer_log_json, pending_approval_id, artifact_path, verified, sources_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        session.id,
+        session.agentKind,
+        session.title,
+        session.goal,
+        session.workspace,
+        session.domain,
+        session.status,
+        session.summary,
+        session.steeredCount,
+        JSON.stringify(session.steerLog),
+        session.pendingApprovalId,
+        session.artifactPath,
+        session.verified ? 1 : 0,
+        JSON.stringify(session.sources),
+        session.createdAt,
+        session.updatedAt
+      );
+  }
+
+  public getHerderSession(idOrPrefix: string): HerderSession | null {
+    return (
+      this.listHerderSessions(100).find(
+        (s) => s.id === idOrPrefix || s.id.startsWith(idOrPrefix)
+      ) ?? null
+    );
+  }
+
+  public listHerderSessions(limit = 30): HerderSession[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM herder_sessions ORDER BY updated_at DESC LIMIT ?`)
+      .all(limit) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      agentKind: r.agent_kind as HerderSession["agentKind"],
+      title: String(r.title),
+      goal: String(r.goal),
+      workspace: String(r.workspace),
+      domain: r.domain as HerderSession["domain"],
+      status: r.status as HerderSession["status"],
+      summary: String(r.summary),
+      steeredCount: Number(r.steered_count),
+      steerLog: JSON.parse(String(r.steer_log_json)),
+      pendingApprovalId: r.pending_approval_id ? String(r.pending_approval_id) : null,
+      artifactPath: r.artifact_path ? String(r.artifact_path) : null,
+      verified: Boolean(r.verified),
+      sources: JSON.parse(String(r.sources_json)),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    }));
+  }
+
+  public saveApprovalRule(rule: ApprovalRule): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO approval_rules
+         (id, agent_kind, tool, command_head, project, action, created_from_item_id, active, created_at, revoked_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        rule.id,
+        rule.agentKind,
+        rule.tool,
+        rule.commandHead,
+        rule.project,
+        rule.action,
+        rule.createdFromItemId,
+        rule.active ? 1 : 0,
+        rule.createdAt,
+        rule.revokedAt
+      );
+  }
+
+  public listApprovalRules(onlyActive = false): ApprovalRule[] {
+    const rows = (
+      onlyActive
+        ? this.db
+            .prepare(`SELECT * FROM approval_rules WHERE active = 1 ORDER BY created_at DESC`)
+            .all()
+        : this.db.prepare(`SELECT * FROM approval_rules ORDER BY created_at DESC LIMIT 100`).all()
+    ) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      agentKind: r.agent_kind as ApprovalRule["agentKind"],
+      tool: String(r.tool),
+      commandHead: String(r.command_head),
+      project: String(r.project),
+      action: r.action as ApprovalRule["action"],
+      createdFromItemId: String(r.created_from_item_id),
+      active: Boolean(r.active),
+      createdAt: String(r.created_at),
+      revokedAt: r.revoked_at ? String(r.revoked_at) : null,
+    }));
+  }
+
+  public revokeApprovalRule(idOrPrefix: string): ApprovalRule | null {
+    const target = this.listApprovalRules(true).find(
+      (r) => r.id === idOrPrefix || r.id.startsWith(idOrPrefix)
+    );
+    if (!target) return null;
+    const updated: ApprovalRule = {
+      ...target,
+      active: false,
+      revokedAt: new Date().toISOString(),
+    };
+    this.saveApprovalRule(updated);
+    return updated;
+  }
+
+  public saveApprovalItem(item: ApprovalItem): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO approval_items
+         (id, session_id, agent_kind, project, tool, command_head, redacted_command, risk,
+          guard_hit, trust_mode_at_eval, suggested_action, suggested_source, suggested_confidence,
+          suggested_reason, matched_rule_id, precedent_ids_json, final_action, final_source,
+          status, marked_wrong, created_at, resolved_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        item.id,
+        item.sessionId,
+        item.agentKind,
+        item.project,
+        item.tool,
+        item.commandHead,
+        item.redactedCommand,
+        item.risk,
+        item.guardHit ? 1 : 0,
+        item.trustModeAtEval,
+        item.suggestedAction,
+        item.suggestedSource,
+        item.suggestedConfidence,
+        item.suggestedReason,
+        item.matchedRuleId,
+        JSON.stringify(item.precedentIds),
+        item.finalAction,
+        item.finalSource,
+        item.status,
+        item.markedWrong ? 1 : 0,
+        item.createdAt,
+        item.resolvedAt
+      );
+  }
+
+  public getApprovalItem(idOrPrefix: string): ApprovalItem | null {
+    return (
+      this.listApprovalItems(150).find(
+        (i) => i.id === idOrPrefix || i.id.startsWith(idOrPrefix)
+      ) ?? null
+    );
+  }
+
+  public listApprovalItems(limit = 60, onlyPending = false): ApprovalItem[] {
+    const rows = (
+      onlyPending
+        ? this.db
+            .prepare(`SELECT * FROM approval_items WHERE status = 'pending' ORDER BY created_at DESC LIMIT ?`)
+            .all(limit)
+        : this.db
+            .prepare(`SELECT * FROM approval_items ORDER BY created_at DESC LIMIT ?`)
+            .all(limit)
+    ) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      sessionId: r.session_id ? String(r.session_id) : null,
+      agentKind: r.agent_kind as ApprovalItem["agentKind"],
+      project: String(r.project),
+      tool: String(r.tool),
+      commandHead: String(r.command_head),
+      redactedCommand: String(r.redacted_command),
+      risk: r.risk as ApprovalItem["risk"],
+      guardHit: Boolean(r.guard_hit),
+      trustModeAtEval: r.trust_mode_at_eval as ApprovalItem["trustModeAtEval"],
+      suggestedAction: r.suggested_action as ApprovalItem["suggestedAction"],
+      suggestedSource: r.suggested_source as ApprovalItem["suggestedSource"],
+      suggestedConfidence: Number(r.suggested_confidence),
+      suggestedReason: String(r.suggested_reason),
+      matchedRuleId: r.matched_rule_id ? String(r.matched_rule_id) : null,
+      precedentIds: JSON.parse(String(r.precedent_ids_json)),
+      finalAction: r.final_action ? (r.final_action as ApprovalItem["finalAction"]) : null,
+      finalSource: r.final_source ? (r.final_source as ApprovalItem["finalSource"]) : null,
+      status: r.status as ApprovalItem["status"],
+      markedWrong: Boolean(r.marked_wrong),
+      createdAt: String(r.created_at),
+      resolvedAt: r.resolved_at ? String(r.resolved_at) : null,
     }));
   }
 }

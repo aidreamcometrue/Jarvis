@@ -647,3 +647,142 @@ export interface DoctorReport {
   viewCard: JarvisViewCard;
   markdown: string;
 }
+
+// --- V2.0 Personal Agent Herder, Trust Ladder & Full-Duplex Steering ---
+
+export type HerderTrustMode = "observe" | "assist" | "auto";
+
+export type AgentProfileKind =
+  | "claude_code"
+  | "codex"
+  | "antigravity"
+  | "pi"
+  | "jarvis_local";
+
+export type HerderSessionStatus =
+  | "working"
+  | "waiting_approval"
+  | "steered"
+  | "completed_verified"
+  | "cancelled"
+  | "error";
+
+export interface HerderSteerEvent {
+  id: string;
+  instruction: string;
+  sourceDevice: "desktop" | "mobile" | "bot";
+  createdAt: string;
+}
+
+export interface HerderSession {
+  id: string;
+  agentKind: AgentProfileKind;
+  title: string;
+  goal: string;
+  workspace: string;
+  domain: LifeWorkDomain;
+  status: HerderSessionStatus;
+  summary: string;
+  steeredCount: number;
+  steerLog: HerderSteerEvent[];
+  pendingApprovalId: string | null;
+  artifactPath: string | null;
+  verified: boolean;
+  sources: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ApprovalRiskLevel = "low" | "medium" | "high";
+export type ApprovalDecisionAction = "allow" | "deny" | "escalate";
+export type ApprovalDecisionSource = "guard" | "rule" | "precedent" | "reviewer" | "owner";
+
+export interface ApprovalRule {
+  id: string;
+  agentKind: AgentProfileKind;
+  tool: string;
+  commandHead: string;
+  project: string;
+  action: "allow" | "deny";
+  createdFromItemId: string;
+  active: boolean;
+  createdAt: string;
+  revokedAt: string | null;
+}
+
+export interface ApprovalItem {
+  id: string;
+  sessionId: string | null;
+  agentKind: AgentProfileKind;
+  project: string;
+  tool: string;
+  commandHead: string;
+  redactedCommand: string;
+  risk: ApprovalRiskLevel;
+  guardHit: boolean;
+  trustModeAtEval: HerderTrustMode;
+  suggestedAction: ApprovalDecisionAction;
+  suggestedSource: ApprovalDecisionSource;
+  suggestedConfidence: number;
+  suggestedReason: string;
+  matchedRuleId: string | null;
+  precedentIds: string[];
+  finalAction: "allow" | "deny" | null;
+  finalSource: ApprovalDecisionSource | null;
+  status: "pending" | "resolved" | "auto_resolved";
+  markedWrong: boolean;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export interface DetectedLocalAgent {
+  kind: AgentProfileKind;
+  label: string;
+  binary: string;
+  installed: boolean;
+}
+
+export interface CrossDeviceHandoffBrief {
+  generatedAt: string;
+  trustMode: HerderTrustMode;
+  headline: string;
+  activeSessions: Array<{
+    id: string;
+    agentKind: AgentProfileKind;
+    title: string;
+    status: HerderSessionStatus;
+    steeredCount: number;
+  }>;
+  pendingApprovals: Array<{
+    id: string;
+    agentKind: AgentProfileKind;
+    redactedCommand: string;
+    risk: ApprovalRiskLevel;
+    suggestedReason: string;
+  }>;
+  recentSteers: Array<{
+    sessionId: string;
+    instruction: string;
+    sourceDevice: string;
+    createdAt: string;
+  }>;
+  topFocus: string | null;
+  oneLineResumePrompt: string;
+  viewCard: JarvisViewCard;
+}
+
+export interface HerderMetricsReport {
+  trustMode: HerderTrustMode;
+  activeSessionsCount: number;
+  verifiedTasksCount: number;
+  humanInterventionsCount: number;
+  tasksPerIntervention: number;
+  totalEvaluatedApprovals: number;
+  autoHandledCount: number;
+  interruptionsSavedPct: number;
+  suggestionAgreementRate: number | null;
+  agreementSampleSize: number;
+  wrongAutoDecisionCount: number;
+  wrongAutoDecisionRate: number;
+  activeRulesCount: number;
+}

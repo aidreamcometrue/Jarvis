@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { LifeWorkBalanceEngine } from "../balance/lifeWorkEngine.ts";
 import type { JarvisConfig } from "../config.ts";
+import { HerderEngine } from "../herder/herderEngine.ts";
 import { BackgroundJobRunner } from "../jobs/backgroundRunner.ts";
 import { FinOpsRouter } from "../llm/finopsRouter.ts";
 import { LLMProvider } from "../llm/provider.ts";
@@ -46,6 +47,7 @@ export class JarvisOrchestrator {
   private readonly skills: SkillCrystallizer;
   private readonly balance: LifeWorkBalanceEngine;
   private readonly jobs: BackgroundJobRunner;
+  private readonly herder: HerderEngine;
   private readonly antiDisturbance: AntiDisturbanceEngine;
   private readonly llm: LLMProvider;
   private readonly finops: FinOpsRouter;
@@ -60,10 +62,15 @@ export class JarvisOrchestrator {
     this.skills = new SkillCrystallizer(store);
     this.balance = new LifeWorkBalanceEngine(store);
     this.jobs = new BackgroundJobRunner(store);
+    this.herder = new HerderEngine(store);
     this.antiDisturbance = new AntiDisturbanceEngine(config);
     this.llm = new LLMProvider(config);
     this.finops = new FinOpsRouter(config, store);
     this.snapshotter = new ContextSnapshotter();
+  }
+
+  public getHerderEngine(): HerderEngine {
+    return this.herder;
   }
 
   public getSubtractionCurator(): SubtractionCurator {
@@ -347,6 +354,78 @@ export class JarvisOrchestrator {
     const balanceResult = this.tryHandleBalanceIntent(text);
     if (balanceResult) {
       return { workerResult: balanceResult };
+    }
+
+    // 2.2 Herder Supervisor: Multi-Agent Dispatch, Full-Duplex Steer, Trust Ladder & Cross-Device Handoff (V2.0)
+    const trustSwitch = text.match(/(?:切到|切换|进入)\s*(observe|assist|auto)\s*(?:模式|信任)?/i);
+    if (trustSwitch) {
+      const nextMode = trustSwitch[1].toLowerCase() as "observe" | "assist" | "auto";
+      this.herder.setTrustMode(nextMode);
+      return {
+        workerResult: {
+          worker: "TaskPlanner",
+          summary: `已将个人主管（Herder）信任模式切换为「${nextMode}」（observe=只观察建议 / assist=仅执行明确规则 / auto=规则+高置信先例自动放行；硬安全护栏在任何模式下均强制人工确认）。`,
+        },
+      };
+    }
+
+    if (/(切到手机接着做|跨端接续|接着做|主管看板|handoff)/i.test(text)) {
+      const brief = this.herder.buildCrossDeviceHandoff(this.balance);
+      return {
+        workerResult: {
+          worker: "BriefingSynth",
+          summary: brief.viewCard.fallback,
+        },
+      };
+    }
+
+    const steerMatch = text.match(/^(?:插话|纠偏|改向|steer)\s+(hs_[a-z0-9-]+)[：:\s]+(.+)$/i);
+    if (steerMatch) {
+      try {
+        const steered = this.herder.steerSession(steerMatch[1], steerMatch[2], "mobile");
+        return {
+          workerResult: {
+            worker: "TaskPlanner",
+            summary: `全双工实时插话已送达任务 ${steered.id}（${steered.agentKind}）：${steered.summary}`,
+          },
+        };
+      } catch (e) {
+        return {
+          workerResult: {
+            worker: "TaskPlanner",
+            summary: `插话失败：${e instanceof Error ? e.message : String(e)}`,
+          },
+        };
+      }
+    }
+
+    const dispatchMatch = text.match(
+      /^(?:派给|交给|让)\s*(codex|claude(?:\s*code)?|antigravity|agy|pi|jarvis)[：:\s]+(.+)$/i
+    );
+    if (dispatchMatch) {
+      const rawAgent = dispatchMatch[1].toLowerCase().replace(/\s+/g, "");
+      const agentKind =
+        rawAgent === "codex"
+          ? "codex"
+          : rawAgent.startsWith("claude")
+            ? "claude_code"
+            : rawAgent === "antigravity" || rawAgent === "agy"
+              ? "antigravity"
+              : rawAgent === "pi"
+                ? "pi"
+                : "jarvis_local";
+      const { session, approval } = this.herder.dispatchSession({
+        agentKind,
+        title: dispatchMatch[2].trim(),
+      });
+      return {
+        workerResult: {
+          worker: "TaskPlanner",
+          summary: `主管已派发任务 ${session.id} 给 ${session.agentKind}：${session.summary}`,
+          requiresApproval: approval.status === "pending",
+          approvalAction: approval.status === "pending" ? approval.redactedCommand : undefined,
+        },
+      };
     }
 
     // 2.5 BackgroundJob Worker: async heavy multi-step Super Agent delegation with checkpointing

@@ -8,7 +8,7 @@ import { JarvisStore } from "../storage/db.ts";
 import type { JarvisViewCard, SystemHealthReport } from "../types.ts";
 import { runSilenceBenchmark } from "./benchmark.ts";
 
-export const JARVIS_VERSION = "1.7.0";
+export const JARVIS_VERSION = "2.0.0";
 
 function formatLocalDate(d: Date): string {
   const yyyy = d.getFullYear();
