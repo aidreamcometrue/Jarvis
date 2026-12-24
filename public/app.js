@@ -17,6 +17,7 @@ const state = {
   skills: [],
   scheduler: null,
   herder: null,
+  finopsAttribution: null,
   llm: null,
   bench: null,
 };
@@ -64,6 +65,7 @@ function applyStatePayload(data) {
   state.skills = data.skills || [];
   state.scheduler = data.scheduler || null;
   state.herder = data.herder || null;
+  state.finopsAttribution = data.finopsAttribution || null;
   state.llm = data.llm;
 
   $("#modeSelect").value = state.context.mode;
@@ -668,14 +670,31 @@ function renderDiaryAndProfile() {
   }
 }
 
-function renderTraces() {
+function renderTraces(overrideTraces = null) {
+  const finBox = $("#finopsSavingsBox");
+  const attr = state.finopsAttribution;
+  if (finBox && attr) {
+    finBox.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <strong>FinOps 三级路由省钱归因（7 日 · ${attr.totalCalls} 次）</strong>
+          <span class="badge notify">省 ${attr.savedPct}%</span>
+        </div>
+        <div class="muted mono">
+          L0 ${attr.tierSharePct.L0}% (${attr.byTier.L0}) · L1 ${attr.tierSharePct.L1}% (${attr.byTier.L1}) · L2 ${attr.tierSharePct.L2}% (${attr.byTier.L2}) | 降级 ${attr.downgradeCount} · 熔断 ${attr.circuitBreakerCount}
+        </div>
+      </div>
+    `;
+  }
+
   const list = $("#traceList");
-  if (state.traces.length === 0) {
-    list.innerHTML = `<div class="card muted">暂无主动触达 Trace。点击上方「模拟推送测试」体验不同设备状态下的拦截拆解。</div>`;
+  const rows = overrideTraces ?? state.traces;
+  if (rows.length === 0) {
+    list.innerHTML = `<div class="card muted">当前筛选条件下暂无决策 Trace。点击上方「模拟推送」或切换筛选项查看。</div>`;
     return;
   }
 
-  list.innerHTML = state.traces
+  list.innerHTML = rows
     .map(
       (t) => `
       <div class="card">
@@ -685,7 +704,7 @@ function renderTraces() {
         </div>
         <div class="muted">${escapeHtml(t.reason)}</div>
         <div class="mono muted" style="margin-top:6px;">
-          mode=${t.contextSnapshot.mode} | EV=${t.score.expectedValue} | load=${t.score.contextLoadCost} | fatigue=${t.score.fatigueCost} | pen=${t.score.categoryPenalty} | net=${t.score.netUtility}
+          cat=${escapeHtml(t.category)} | mode=${t.contextSnapshot.mode} | EV=${t.score.expectedValue} | load=${t.score.contextLoadCost} | fatigue=${t.score.fatigueCost} | pen=${t.score.categoryPenalty} | net=${t.score.netUtility}
           ${t.feedback ? `| fb=${t.feedback}` : ""}
         </div>
       </div>
@@ -965,7 +984,7 @@ $("#runSweepBtn")?.addEventListener("click", async () => {
 
 $("#exportReportBtn")?.addEventListener("click", async () => {
   const box = $("#healthReportBox");
-  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 36 项 Conformance 核验...</div>`;
+  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 38 项 Conformance 核验...</div>`;
   const data = await api("/api/report?conformance=1&save=1");
   if (!data.ok || !box) return;
   const r = data.report;
@@ -1115,6 +1134,19 @@ $("#nudgeBtn").addEventListener("click", async () => {
     alert(`已克制静默：${res.suppressedReason || res.trace?.reason || "当前不打扰"}`);
   }
 });
+
+async function applyTraceFilter() {
+  const dec = $("#traceDecisionFilter")?.value || "";
+  const cat = $("#traceCategoryFilter")?.value || "";
+  const qs = new URLSearchParams();
+  if (dec) qs.set("decision", dec);
+  if (cat) qs.set("category", cat);
+  const data = await api(`/api/traces${qs.toString() ? `?${qs.toString()}` : ""}`);
+  if (data.ok) renderTraces(data.traces);
+}
+
+$("#traceDecisionFilter")?.addEventListener("change", () => void applyTraceFilter());
+$("#traceCategoryFilter")?.addEventListener("change", () => void applyTraceFilter());
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});

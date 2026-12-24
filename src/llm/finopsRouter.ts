@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { JarvisConfig } from "../config.ts";
 import type { JarvisStore } from "../storage/db.ts";
-import type { FinOpsDecision, FinOpsUsageRecord, ModelTier, WorkerExecutionResult } from "../types.ts";
+import type {
+  FinOpsAttributionReport,
+  FinOpsDecision,
+  FinOpsUsageRecord,
+  ModelTier,
+  WorkerExecutionResult,
+} from "../types.ts";
 
 // Conservative USD-per-1M-token blended estimates for personal FinOps ledger visibility
 const BLENDED_USD_PER_1M_TOKENS: Record<ModelTier, number> = {
@@ -196,4 +202,65 @@ export class FinOpsRouter {
     }
     return "deterministic-v1";
   }
+}
+
+/**
+ * Computes FinOps tier call shares, circuit-breaker counts, and estimated cost savings
+ * relative to routing every turn to the L2 frontier model.
+ */
+export function computeFinOpsAttribution(
+  store: JarvisStore,
+  sinceIso = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString()
+): FinOpsAttributionReport {
+  const rows = store.listFinOpsUsageSince(sinceIso);
+  const byTier = { L0: 0, L1: 0, L2: 0 };
+  let downgradeCount = 0;
+  let circuitBreakerCount = 0;
+  let totalTokens = 0;
+  let actualUsd = 0;
+  let baselineAllL2Usd = 0;
+
+  const L2_RATE = BLENDED_USD_PER_1M_TOKENS.L2;
+  const L0_DEFLECTED_TOKENS_EST = 600;
+
+  for (const r of rows) {
+    if (r.tier === "L0" || r.tier === "L1" || r.tier === "L2") {
+      byTier[r.tier] += 1;
+    }
+    if (r.downgradedFrom) downgradeCount += 1;
+    if (r.circuitBroken) circuitBreakerCount += 1;
+
+    const toks = r.inputTokensEst + r.outputTokensEst;
+    totalTokens += toks;
+    actualUsd += r.estimatedUsd;
+
+    const baselineToks = r.tier === "L0" ? L0_DEFLECTED_TOKENS_EST : Math.max(toks, 1);
+    baselineAllL2Usd += (baselineToks / 1_000_000) * L2_RATE;
+  }
+
+  const totalCalls = rows.length;
+  const pct = (n: number) =>
+    totalCalls > 0 ? Number(((n / totalCalls) * 100).toFixed(1)) : 0;
+
+  const savedUsd = Math.max(0, baselineAllL2Usd - actualUsd);
+  const savedPct =
+    baselineAllL2Usd > 0 ? Number(((savedUsd / baselineAllL2Usd) * 100).toFixed(1)) : 0;
+
+  return {
+    sinceIso,
+    totalCalls,
+    byTier,
+    tierSharePct: {
+      L0: pct(byTier.L0),
+      L1: pct(byTier.L1),
+      L2: pct(byTier.L2),
+    },
+    downgradeCount,
+    circuitBreakerCount,
+    totalTokens,
+    actualUsd: Number(actualUsd.toFixed(6)),
+    baselineAllL2Usd: Number(baselineAllL2Usd.toFixed(6)),
+    savedUsd: Number(savedUsd.toFixed(6)),
+    savedPct,
+  };
 }

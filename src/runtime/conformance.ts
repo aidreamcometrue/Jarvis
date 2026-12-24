@@ -8,8 +8,9 @@ import { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark, runThresholdSweep } from "../eval/benchmark.ts";
 import { compareEvalSnapshots, parseHealthReportMarkdown } from "../eval/diffReport.ts";
 import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts";
+import { runSafeWorkspaceCommand, scanSessionWatchdog } from "../herder/liveRunner.ts";
 import { verifyJobEvidence } from "../jobs/backgroundRunner.ts";
-import { FinOpsRouter } from "../llm/finopsRouter.ts";
+import { computeFinOpsAttribution, FinOpsRouter } from "../llm/finopsRouter.ts";
 import { McpToolRegistry } from "../mcp/registry.ts";
 import { DiaryMemoryEngine } from "../memory/diaryMemory.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
@@ -1159,6 +1160,86 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       name: "Herder North-Star Metrics & Zero-Leak Secret Redaction",
       pass: c36Pass,
       detail: `redacted=${redactedClean}, tasksPerInt=${hMetrics.tasksPerIntervention}, agree=${hMetrics.suggestionAgreementRate}, savedPct=${hMetrics.interruptionsSavedPct}%`,
+    });
+
+    // C37: Zero-Shell Safe Subprocess Runner Fail-Closed Allowlist, Real Exec & Watchdog Scanner
+    const blockedBash = await runSafeWorkspaceCommand({ binary: "bash", args: ["-c", "echo hi"] });
+    const blockedPush = await runSafeWorkspaceCommand({ binary: "git", args: ["push", "origin", "main"] });
+    const blockedEval = await runSafeWorkspaceCommand({ binary: "node", args: ["-e", "1+1"] });
+    const realNodeVer = await runSafeWorkspaceCommand({ binary: "node", args: ["--version"] });
+    const staleIso = new Date(Date.now() - 45 * 60_000).toISOString();
+    const watchdogAlerts = scanSessionWatchdog([
+      {
+        id: "hs_stale_test",
+        agentKind: "codex",
+        title: "挂起审批测试",
+        goal: "test",
+        workspace: "demo",
+        domain: "work",
+        status: "waiting_approval",
+        summary: "waiting",
+        steeredCount: 0,
+        steerLog: [],
+        pendingApprovalId: "apr_1",
+        artifactPath: null,
+        verified: false,
+        sources: [],
+        createdAt: staleIso,
+        updatedAt: staleIso,
+      },
+      {
+        id: "hs_loop_test",
+        agentKind: "claude_code",
+        title: "反复插话测试",
+        goal: "test",
+        workspace: "demo",
+        domain: "work",
+        status: "steered",
+        summary: "loop",
+        steeredCount: 5,
+        steerLog: [],
+        pendingApprovalId: null,
+        artifactPath: null,
+        verified: false,
+        sources: [],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+    const c37Pass =
+      blockedBash.blocked &&
+      blockedPush.blocked &&
+      blockedEval.blocked &&
+      realNodeVer.ok &&
+      realNodeVer.exitCode === 0 &&
+      realNodeVer.stdout.trim().startsWith("v") &&
+      watchdogAlerts.some((a) => a.kind === "stalled_approval") &&
+      watchdogAlerts.some((a) => a.kind === "steer_loop");
+    checks.push({
+      id: "C37",
+      name: "Safe Subprocess Allowlist, Real Exec & Session Watchdog Scanner",
+      pass: c37Pass,
+      detail: `blocked3=${blockedBash.blocked && blockedPush.blocked && blockedEval.blocked}, nodeVer=${realNodeVer.stdout.trim()}, watchdogAlerts=${watchdogAlerts.length}`,
+    });
+
+    // C38: Structured Decision Trace Filtering & FinOps Tier Savings Attribution
+    const silentOnly = store.queryProactiveTraces({ decision: "suppress_silent", limit: 50 });
+    const priceOnly = store.queryProactiveTraces({ category: "price_drop", limit: 50 });
+    const finAttr = computeFinOpsAttribution(store);
+    const tierSum = finAttr.byTier.L0 + finAttr.byTier.L1 + finAttr.byTier.L2;
+    const c38Pass =
+      silentOnly.length >= 1 &&
+      silentOnly.every((t) => t.decision === "suppress_silent") &&
+      priceOnly.length >= 1 &&
+      priceOnly.every((t) => t.category === "price_drop") &&
+      finAttr.totalCalls >= 2 &&
+      tierSum === finAttr.totalCalls &&
+      finAttr.savedPct > 0;
+    checks.push({
+      id: "C38",
+      name: "Decision Trace Filtering & FinOps Tier Savings Attribution",
+      pass: c38Pass,
+      detail: `silent=${silentOnly.length}, price=${priceOnly.length}, finCalls=${finAttr.totalCalls}, savedPct=${finAttr.savedPct}%`,
     });
 
     store.close();

@@ -291,9 +291,24 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       assert.ok(weeklyData.weekly.viewCard.fallback.includes("7 日周度复盘"));
 
       const finRes = await fetch(`${base}/api/finops`);
-      const finData = (await finRes.json()) as { ok: boolean; dailyTokenBudget: number };
+      const finData = (await finRes.json()) as {
+        ok: boolean;
+        dailyTokenBudget: number;
+        attribution: { totalCalls: number; savedPct: number };
+      };
       assert.equal(finData.ok, true);
       assert.ok(finData.dailyTokenBudget >= 1000);
+      assert.equal(typeof finData.attribution.savedPct, "number");
+
+      // V2.1 Filtered traces query endpoint
+      const traceFilterRes = await fetch(`${base}/api/traces?decision=suppress_silent`);
+      const traceFilter = (await traceFilterRes.json()) as {
+        ok: boolean;
+        traces: Array<{ decision: string }>;
+      };
+      assert.equal(traceFilter.ok, true);
+      assert.ok(traceFilter.traces.length >= 1);
+      assert.ok(traceFilter.traces.every((t) => t.decision === "suppress_silent"));
 
       // V0.7 Async BackgroundJob suspend -> resolve PendingAsk -> auto-resume & independent verify
       const jobCreateRes = await fetch(`${base}/api/jobs`, {
@@ -401,7 +416,7 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
         };
       };
       assert.equal(reportJson.ok, true);
-      assert.equal(reportJson.report.version, "2.0.0");
+      assert.equal(reportJson.report.version, "2.1.0");
       assert.equal(reportJson.report.benchmark.totalCases, 50);
       assert.equal(reportJson.report.benchmark.falsePositiveInterruptionRate, 0);
       assert.ok(reportJson.report.skills.crystallizedCount >= 1);
@@ -489,6 +504,28 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       };
       assert.equal(handoffData.ok, true);
       assert.ok(handoffData.handoff.oneLineResumePrompt.length > 0);
+
+      // V2.1 Safe Subprocess Runner (403 blocked bash, 200 allowed node --version) & Watchdog API
+      const badExecRes = await fetch(`${base}/api/herder/exec`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ binary: "bash", args: ["-c", "whoami"] }),
+      });
+      assert.equal(badExecRes.status, 403);
+      const goodExecRes = await fetch(`${base}/api/herder/exec`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ binary: "node", args: ["--version"] }),
+      });
+      assert.equal(goodExecRes.status, 200);
+      const goodExec = (await goodExecRes.json()) as { ok: boolean; result: { stdout: string } };
+      assert.equal(goodExec.ok, true);
+      assert.ok(goodExec.result.stdout.trim().startsWith("v"));
+
+      const wdRes = await fetch(`${base}/api/herder/watchdog`);
+      const wdData = (await wdRes.json()) as { ok: boolean; count: number };
+      assert.equal(wdData.ok, true);
+      assert.equal(typeof wdData.count, "number");
 
       // V1.2 Portable Backup Bundle API (personal_private & work_outbound privacy firewall)
       const bundlePrivRes = await fetch(`${base}/api/export/bundle?scope=personal_private`);
@@ -804,10 +841,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 36 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 38 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 36);
+    assert.equal(report.total, 38);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 36);
+    assert.equal(report.passed, 38);
   });
 });

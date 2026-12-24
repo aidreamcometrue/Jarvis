@@ -786,3 +786,40 @@ export interface HerderMetricsReport {
   wrongAutoDecisionRate: number;
   activeRulesCount: number;
 }
+
+export interface LiveExecResult {
+  ok: boolean;
+  blocked: boolean;
+  blockedReason?: string;
+  binary: string;
+  args: string[];
+  cwd: string;
+  exitCode: number | null;
+  timedOut: boolean;
+  durationMs: number;
+  stdout: string;
+  stderr: string;
+}
+
+export interface WatchdogAlert {
+  sessionId: string;
+  agentKind: AgentProfileKind;
+  title: string;
+  kind: "stalled_approval" | "stalled_working" | "steer_loop";
+  idleMinutes: number;
+  detail: string;
+}
+
+export interface FinOpsAttributionReport {
+  sinceIso: string;
+  totalCalls: number;
+  byTier: { L0: number; L1: number; L2: number };
+  tierSharePct: { L0: number; L1: number; L2: number };
+  downgradeCount: number;
+  circuitBreakerCount: number;
+  totalTokens: number;
+  actualUsd: number;
+  baselineAllL2Usd: number;
+  savedUsd: number;
+  savedPct: number;
+}

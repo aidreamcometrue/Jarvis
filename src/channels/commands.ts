@@ -4,6 +4,8 @@ import type { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark, runThresholdSweep } from "../eval/benchmark.ts";
 import { diffLatestSnapshots } from "../eval/diffReport.ts";
 import { buildSystemHealthReport } from "../eval/healthReport.ts";
+import { scanSessionWatchdog } from "../herder/liveRunner.ts";
+import { computeFinOpsAttribution } from "../llm/finopsRouter.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { calibrateUtilityThreshold } from "../proactive/thresholdCalibrator.ts";
 import { runRuntimeConformance } from "../runtime/conformance.ts";
@@ -64,6 +66,8 @@ export async function handleChannelInput(
         "/steer <hs_id> <插话要求> — 全双工实时插话改向（不中断重启）",
         "/trust <observe|assist|auto> — 切换信任阶梯（观察 / 规则辅助 / 自动低危）",
         "/handoff — 生成跨端一句接续简报（Super Input → Mini Output）",
+        "/watchdog — 扫描主管看板挂起超时或反复插话卡死会话（0 Token）",
+        "/finops — 查看近 7 日 L0/L1/L2 分层路由占比与省钱归因",
         "/prune — 减法体检：识别过期记忆、僵尸待办与高频静音规则（不删红线边界）",
         "/skills — 查看已从验收通过重任务沉淀的复用 Skill",
         "/match <任务描述> — 检索可复用的同域已验收 Skill 模板",
@@ -77,7 +81,7 @@ export async function handleChannelInput(
         "/sweep — 扫描多组效用阈值，输出 FPIR vs 高价值命中率 Pareto 权衡表",
         "/calibrate — 联合线上负反馈与离线安全窗，输出个性化阈值调参建议",
         "/security — 一键自检运行态安全姿态（白名单 / 鉴权口令 / 备份新鲜度，零密钥输出）",
-        "/report — 导出 V2.0 端到端健康与评测总卡（含 36 项铁律 + 50 场景 + FinOps）",
+        "/report — 导出 V2.1 端到端健康与评测总卡（含 38 项铁律 + 50 场景 + FinOps）",
         "/diff — 对比最新两份历史评测基线快照，自动检出 FPIR / 延迟 / 铁律退化",
         "/doctor — 运行 6 项一键环境与运行态自检（Node / SQLite / 目录 / 安全 / 零误打扰门禁）",
         "/scheduler — 查看晚间静默调度器窗口与近期自动整合记录",
@@ -420,6 +424,32 @@ export async function handleChannelInput(
       .getHerderEngine()
       .buildCrossDeviceHandoff(orchestrator.getBalanceEngine());
     return { replyText: brief.viewCard.fallback };
+  }
+
+  if (trimmed === "/watchdog") {
+    const alerts = scanSessionWatchdog(store.listHerderSessions(50));
+    if (alerts.length === 0) {
+      return { replyText: "🐕 Watchdog 巡检正常：当前无挂起超时或死循环插话会话。" };
+    }
+    return {
+      replyText:
+        `🐕 Watchdog 发现 ${alerts.length} 项异常会话：\n` +
+        alerts
+          .map((a) => `- [${a.kind}] ${a.agentKind} · ${a.title} (${a.sessionId}): ${a.detail}`)
+          .join("\n"),
+    };
+  }
+
+  if (trimmed === "/finops") {
+    const attr = computeFinOpsAttribution(store);
+    return {
+      replyText: [
+        `💰 FinOps 7 日省钱归因（共 ${attr.totalCalls} 次调用）`,
+        `- 分层占比：L0 ${attr.tierSharePct.L0}% (${attr.byTier.L0}) · L1 ${attr.tierSharePct.L1}% (${attr.byTier.L1}) · L2 ${attr.tierSharePct.L2}% (${attr.byTier.L2})`,
+        `- 自动降级：${attr.downgradeCount} 次 | 熔断保护：${attr.circuitBreakerCount} 次`,
+        `- 实际费用：$${attr.actualUsd.toFixed(4)} vs 全量 L2 基线 $${attr.baselineAllL2Usd.toFixed(4)}（节省 ${attr.savedPct}%）`,
+      ].join("\n"),
+    };
   }
 
   if (trimmed.startsWith("/trust ")) {

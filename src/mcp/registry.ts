@@ -3,6 +3,8 @@ import type { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runThresholdSweep } from "../eval/benchmark.ts";
 import { diffLatestSnapshots } from "../eval/diffReport.ts";
 import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts";
+import { scanSessionWatchdog } from "../herder/liveRunner.ts";
+import { computeFinOpsAttribution } from "../llm/finopsRouter.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { calibrateUtilityThreshold } from "../proactive/thresholdCalibrator.ts";
 import { runDoctorDiagnostics } from "../runtime/doctor.ts";
@@ -274,6 +276,26 @@ export class McpToolRegistry {
         },
       },
       {
+        name: "jarvis_get_watchdog_alerts",
+        description:
+          "Scan active Herder sessions for stalled approvals, stalled working tasks, or excessive steering loops without spending LLM tokens.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {},
+        },
+      },
+      {
+        name: "jarvis_get_finops_attribution",
+        description:
+          "Read 7-day FinOps tier distribution (L0/L1/L2 %), circuit-breaker counts, and cost savings vs all-L2 frontier baseline.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {},
+        },
+      },
+      {
         name: "jarvis_evaluate_interruption",
         description:
           "Ask Jarvis's Anti-Disturbance Engine whether an external agent is allowed to interrupt the user right now.",
@@ -470,6 +492,15 @@ export class McpToolRegistry {
         data = this.orchestrator
           .getHerderEngine()
           .buildCrossDeviceHandoff(this.orchestrator.getBalanceEngine());
+        break;
+      }
+      case "jarvis_get_watchdog_alerts": {
+        const alerts = scanSessionWatchdog(this.store.listHerderSessions(50));
+        data = { count: alerts.length, alerts };
+        break;
+      }
+      case "jarvis_get_finops_attribution": {
+        data = computeFinOpsAttribution(this.store);
         break;
       }
       case "jarvis_evaluate_interruption": {

@@ -11,6 +11,8 @@ import { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { runSilenceBenchmark, runThresholdSweep } from "../eval/benchmark.ts";
 import { diffLatestSnapshots } from "../eval/diffReport.ts";
 import { buildSystemHealthReport, JARVIS_VERSION } from "../eval/healthReport.ts";
+import { runSafeWorkspaceCommand, scanSessionWatchdog } from "../herder/liveRunner.ts";
+import { computeFinOpsAttribution } from "../llm/finopsRouter.ts";
 import { McpToolRegistry } from "../mcp/registry.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import { calibrateUtilityThreshold } from "../proactive/thresholdCalibrator.ts";
@@ -193,10 +195,12 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
             recentApprovals: activeStore.listApprovalItems(20, false),
             rules: activeStore.listApprovalRules(true),
             metrics: orchestrator.getHerderEngine().computeMetrics(),
+            watchdog: scanSessionWatchdog(activeStore.listHerderSessions(30)),
             handoff: orchestrator
               .getHerderEngine()
               .buildCrossDeviceHandoff(orchestrator.getBalanceEngine()),
           },
+          finopsAttribution: computeFinOpsAttribution(activeStore),
           mcpTools: mcp.listTools(),
           llm: {
             provider: config.llmProvider,
@@ -552,6 +556,25 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
           dailyTokensUsed: activeStore.getDailyTokenTotal(),
           dailyTokenBudget: config.dailyTokenBudget,
           last7d: activeStore.getFinOpsSummarySince(since7d),
+          attribution: computeFinOpsAttribution(activeStore, since7d),
+        });
+      }
+
+      if (method === "GET" && pathname === "/api/traces") {
+        const decRaw = url.searchParams.get("decision") || "";
+        const catRaw = url.searchParams.get("category") || "";
+        const limit = Number(url.searchParams.get("limit") || 50);
+        const decision =
+          decRaw === "notify" || decRaw === "defer_to_digest" || decRaw === "suppress_silent"
+            ? decRaw
+            : undefined;
+        const category = catRaw ? (catRaw as ProactiveCandidate["category"]) : undefined;
+        const traces = activeStore.queryProactiveTraces({ decision, category, limit });
+        return sendJson(res, 200, {
+          ok: true,
+          count: traces.length,
+          filter: { decision: decision ?? "all", category: category ?? "all" },
+          traces,
         });
       }
 
@@ -773,6 +796,32 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         const ruleId = pathname.slice("/api/herder/rules/".length, -"/revoke".length);
         const revoked = activeStore.revokeApprovalRule(ruleId);
         return sendJson(res, revoked ? 200 : 404, { ok: Boolean(revoked), rule: revoked });
+      }
+
+      if (method === "GET" && pathname === "/api/herder/watchdog") {
+        const stallMin = Number(url.searchParams.get("stallMinutes") || 30);
+        const alerts = scanSessionWatchdog(
+          activeStore.listHerderSessions(50),
+          Date.now(),
+          Number.isFinite(stallMin) && stallMin > 0 ? stallMin : 30
+        );
+        return sendJson(res, 200, { ok: true, count: alerts.length, alerts });
+      }
+
+      if (method === "POST" && pathname === "/api/herder/exec") {
+        const body = await readBody(req);
+        const binary = String(body.binary || "").trim();
+        if (!binary) {
+          return sendJson(res, 400, { ok: false, error: "binary is required" });
+        }
+        const args = Array.isArray(body.args) ? body.args.map((a) => String(a)) : [];
+        const result = await runSafeWorkspaceCommand({
+          binary,
+          args,
+          cwd: typeof body.cwd === "string" ? body.cwd : undefined,
+          timeoutMs: typeof body.timeoutMs === "number" ? body.timeoutMs : undefined,
+        });
+        return sendJson(res, result.blocked ? 403 : 200, { ok: result.ok, result });
       }
 
       if (method === "GET" && pathname === "/api/scheduler") {

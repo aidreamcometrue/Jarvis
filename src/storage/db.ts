@@ -529,6 +529,45 @@ export class JarvisStore {
     }));
   }
 
+  public queryProactiveTraces(filter: {
+    decision?: ProactiveTraceRecord["decision"];
+    category?: ProactiveCategory;
+    limit?: number;
+  }): ProactiveTraceRecord[] {
+    const clauses: string[] = [];
+    const params: Array<string | number> = [];
+    if (filter.decision) {
+      clauses.push("decision = ?");
+      params.push(filter.decision);
+    }
+    if (filter.category) {
+      clauses.push("category = ?");
+      params.push(filter.category);
+    }
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const limit = Math.max(1, Math.min(200, filter.limit ?? 50));
+    params.push(limit);
+
+    const rows = this.db
+      .prepare(`SELECT * FROM proactive_traces ${where} ORDER BY created_at DESC LIMIT ?`)
+      .all(...params) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      candidateId: String(r.candidate_id),
+      category: r.category as ProactiveCategory,
+      title: String(r.title),
+      body: String(r.body),
+      decision: r.decision as ProactiveTraceRecord["decision"],
+      reason: String(r.reason),
+      score: JSON.parse(String(r.score_json)),
+      contextSnapshot: JSON.parse(String(r.context_json)),
+      feedback: r.feedback ? (r.feedback as FeedbackSignal) : undefined,
+      latencyMs: Number(r.latency_ms),
+      createdAt: String(r.created_at),
+    }));
+  }
+
   public getTracesByDate(datePrefix: string): ProactiveTraceRecord[] {
     const rows = this.db
       .prepare(`SELECT * FROM proactive_traces WHERE created_at LIKE ? ORDER BY created_at ASC`)
@@ -1023,6 +1062,28 @@ export class JarvisStore {
       calls: rows.length,
       byTier,
     };
+  }
+
+  public listFinOpsUsageSince(sinceIso: string): FinOpsUsageRecord[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM finops_ledger WHERE created_at >= ? ORDER BY created_at DESC`)
+      .all(sinceIso) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      tier: r.tier as FinOpsUsageRecord["tier"],
+      provider: String(r.provider),
+      model: String(r.model),
+      workerRoute: String(r.worker_route),
+      inputTokensEst: Number(r.input_tokens_est),
+      outputTokensEst: Number(r.output_tokens_est),
+      estimatedUsd: Number(r.estimated_usd),
+      downgradedFrom: r.downgraded_from
+        ? (String(r.downgraded_from) as FinOpsUsageRecord["tier"])
+        : null,
+      circuitBroken: Boolean(r.circuit_broken),
+      createdAt: String(r.created_at),
+    }));
   }
 
   public getTelemetryRange(startDate: string, endDate: string): DailyTelemetry[] {

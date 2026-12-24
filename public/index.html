@@ -206,7 +206,26 @@
 
         <div class="section-head" style="margin-top: 20px;">
           <h2>实时决策 Trace</h2>
+          <div class="btn-row">
+            <select id="traceDecisionFilter" class="mode-pill" aria-label="按决策筛选">
+              <option value="">全部决策</option>
+              <option value="notify">仅放行 (notify)</option>
+              <option value="defer_to_digest">仅延后 (defer)</option>
+              <option value="suppress_silent">仅静默 (silent)</option>
+            </select>
+            <select id="traceCategoryFilter" class="mode-pill" aria-label="按类别筛选">
+              <option value="">全部类别</option>
+              <option value="health_safety">health_safety</option>
+              <option value="urgent_travel">urgent_travel</option>
+              <option value="financial_due">financial_due</option>
+              <option value="task_nudge">task_nudge</option>
+              <option value="price_drop">price_drop</option>
+              <option value="news_digest">news_digest</option>
+              <option value="promo_noise">promo_noise</option>
+            </select>
+          </div>
         </div>
+        <div id="finopsSavingsBox" class="card-stack" style="margin-bottom: 10px;"></div>
         <div id="traceList" class="card-stack"></div>
       </section>
     </main>
