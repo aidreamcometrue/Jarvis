@@ -416,7 +416,7 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
         };
       };
       assert.equal(reportJson.ok, true);
-      assert.equal(reportJson.report.version, "2.1.0");
+      assert.equal(reportJson.report.version, "2.2.0");
       assert.equal(reportJson.report.benchmark.totalCases, 50);
       assert.equal(reportJson.report.benchmark.falsePositiveInterruptionRate, 0);
       assert.ok(reportJson.report.skills.crystallizedCount >= 1);
@@ -496,6 +496,24 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       assert.equal(herdResolve.createdRule, null);
       assert.equal(herdResolve.session.status, "completed_verified");
       assert.equal(herdResolve.session.verified, true);
+
+      // V2.2 Conflicting replay on already-resolved approval must remain idempotent
+      const replayRes = await fetch(
+        `${base}/api/herder/approvals/${herdCreate.approval.id}/resolve`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decision: "deny" }),
+        }
+      );
+      const replayData = (await replayRes.json()) as {
+        ok: boolean;
+        alreadyResolved: boolean;
+        session: { status: string };
+      };
+      assert.equal(replayData.ok, true);
+      assert.equal(replayData.alreadyResolved, true);
+      assert.equal(replayData.session.status, "completed_verified");
 
       const handoffRes = await fetch(`${base}/api/herder/handoff`);
       const handoffData = (await handoffRes.json()) as {
@@ -841,10 +859,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 38 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 40 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 38);
+    assert.equal(report.total, 40);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 38);
+    assert.equal(report.passed, 40);
   });
 });

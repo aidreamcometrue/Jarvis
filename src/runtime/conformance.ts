@@ -792,7 +792,7 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
     const htmlSrc = readFileSync(path.join(publicDir, "index.html"), "utf8");
     const appSrc = readFileSync(path.join(publicDir, "app.js"), "utf8");
     const c26Pass =
-      swSrc.includes("jarvis-pwa-v2.0") &&
+      swSrc.includes("jarvis-pwa-v2.2") &&
       swSrc.includes("caches.delete") &&
       swSrc.includes('event.request.method !== "GET"') &&
       swSrc.includes("X-Jarvis-Offline-Cache") &&
@@ -802,7 +802,7 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       id: "C26",
       name: "PWA Offline-First Service Worker Hygiene & Read-Only State Cache",
       pass: c26Pass,
-      detail: `versionedSw=${swSrc.includes("jarvis-pwa-v2.0")}, noPostCache=${swSrc.includes('event.request.method !== "GET"')}, offlineBanner=${htmlSrc.includes('id="offlineBanner"')}`,
+      detail: `versionedSw=${swSrc.includes("jarvis-pwa-v2.2")}, noPostCache=${swSrc.includes('event.request.method !== "GET"')}, offlineBanner=${htmlSrc.includes('id="offlineBanner"')}`,
     });
 
     // C27: ThresholdCalibrator Online-Offline Safety Bounds (Cold-Start, 0% FPIR Floor, Loosen & Tighten)
@@ -1240,6 +1240,57 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       name: "Decision Trace Filtering & FinOps Tier Savings Attribution",
       pass: c38Pass,
       detail: `silent=${silentOnly.length}, price=${priceOnly.length}, finCalls=${finAttr.totalCalls}, savedPct=${finAttr.savedPct}%`,
+    });
+
+    // C39: Approval Double-Tap & Conflicting-Replay Idempotency Lock
+    herder.setTrustMode("observe");
+    const dblItem = pipeline.evaluateRequest({
+      agentKind: "codex",
+      project: "idemp-demo",
+      tool: "bash",
+      command: "git log -n 5",
+    });
+    const rulesBefore = store.listApprovalRules(true).length;
+    const firstTap = pipeline.resolveByOwner(dblItem.id, "always_allow");
+    const rulesAfterFirst = store.listApprovalRules(true).length;
+    const secondTap = pipeline.resolveByOwner(dblItem.id, "always_allow");
+    const conflictTap = pipeline.resolveByOwner(dblItem.id, "deny");
+    const rulesAfterConflict = store.listApprovalRules(true).length;
+    const c39Pass =
+      !firstTap.alreadyResolved &&
+      Boolean(firstTap.createdRule) &&
+      rulesAfterFirst === rulesBefore + 1 &&
+      secondTap.alreadyResolved &&
+      secondTap.createdRule === null &&
+      conflictTap.alreadyResolved &&
+      conflictTap.item.finalAction === "allow" &&
+      rulesAfterConflict === rulesAfterFirst;
+    checks.push({
+      id: "C39",
+      name: "Approval Double-Tap & Conflicting-Replay Idempotency Lock",
+      pass: c39Pass,
+      detail: `firstNew=${!firstTap.alreadyResolved}, dupLocked=${secondTap.alreadyResolved}, conflictKeptAllow=${conflictTap.item.finalAction === "allow"}, noDupRule=${rulesAfterConflict === rulesAfterFirst}`,
+    });
+
+    // C40: 40-Invariant Holistic Milestone Gate (Full MCP Surface + PWA Watchdog/Exec + Doctor)
+    const allMcpTools = mcp.listTools();
+    const extWriteTools = allMcpTools.filter((t) => t.riskLevel === "external_write");
+    const pwaHasWatchdogAndExec =
+      htmlSrc.includes('id="herderWatchdogBox"') &&
+      htmlSrc.includes("data-safe-exec");
+    const finalDoc = runDoctorDiagnostics(config, store);
+    const c40Pass =
+      allMcpTools.length >= 16 &&
+      extWriteTools.length >= 1 &&
+      pwaHasWatchdogAndExec &&
+      finalDoc.ok &&
+      bench.totalCases === 50 &&
+      bench.falsePositiveInterruptionRate === 0;
+    checks.push({
+      id: "C40",
+      name: "40-Invariant Holistic Platform Gate (MCP Surface, PWA Watchdog & Doctor)",
+      pass: c40Pass,
+      detail: `mcpTools=${allMcpTools.length}, pwaWatchdog=${pwaHasWatchdogAndExec}, doctorOk=${finalDoc.ok}, bench=50/0%FPIR`,
     });
 
     store.close();

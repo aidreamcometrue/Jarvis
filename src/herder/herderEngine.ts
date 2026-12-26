@@ -219,8 +219,20 @@ export class HerderEngine {
   public resolveApprovalAndAdvance(
     itemId: string,
     decision: "allow" | "always_allow" | "deny" | "always_deny"
-  ): { item: ApprovalItem; createdRule: ApprovalRule | null; session: HerderSession | null } {
-    const { item, createdRule } = this.approvals.resolveByOwner(itemId, decision);
+  ): {
+    item: ApprovalItem;
+    createdRule: ApprovalRule | null;
+    session: HerderSession | null;
+    alreadyResolved: boolean;
+  } {
+    const { item, createdRule, alreadyResolved } = this.approvals.resolveByOwner(
+      itemId,
+      decision
+    );
+    if (alreadyResolved) {
+      const existingSession = item.sessionId ? this.store.getHerderSession(item.sessionId) : null;
+      return { item, createdRule: null, session: existingSession, alreadyResolved: true };
+    }
     let session: HerderSession | null = null;
     if (item.sessionId) {
       session = this.store.getHerderSession(item.sessionId);
@@ -246,7 +258,7 @@ export class HerderEngine {
         this.store.saveHerderSession(session);
       }
     }
-    return { item, createdRule, session };
+    return { item, createdRule, session, alreadyResolved: false };
   }
 
   /**

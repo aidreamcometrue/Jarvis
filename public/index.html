@@ -57,7 +57,18 @@
           </select>
         </div>
         <div id="herderKpis" class="kpi-grid"></div>
-        <div id="herderHandoffBox" class="card-stack"></div>
+        <div id="herderWatchdogBox" class="card-stack"></div>
+        <div id="herderHandoffBox" class="card-stack" style="margin-top: 8px;"></div>
+
+        <div class="section-head" style="margin-top: 14px;">
+          <h2>安全工作区快检（零 Shell 注入白名单）</h2>
+          <div class="btn-row">
+            <button type="button" class="ghost-btn" data-safe-exec="git:status,-s">git status</button>
+            <button type="button" class="ghost-btn" data-safe-exec="node:--version">node -v</button>
+            <button type="button" class="ghost-btn" data-safe-exec="npm:run,doctor">doctor</button>
+          </div>
+        </div>
+        <div id="herderExecOut" class="card-stack"></div>
 
         <div class="section-head" style="margin-top: 14px;">
           <h2>本机已探测智能体与派发</h2>

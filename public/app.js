@@ -131,6 +131,28 @@ function renderHerder() {
     `;
   }
 
+  const wdBox = $("#herderWatchdogBox");
+  if (wdBox) {
+    const wd = h.watchdog || [];
+    wdBox.innerHTML =
+      wd.length === 0
+        ? ""
+        : wd
+            .map(
+              (a) => `
+              <div class="proactive-card" style="border-color:rgba(244,185,66,0.5);">
+                <div class="proactive-meta">
+                  <span>🐕 Watchdog · ${escapeHtml(a.kind)} (${a.idleMinutes}m)</span>
+                  <span class="mono">${escapeHtml(a.sessionId)}</span>
+                </div>
+                <div class="proactive-title">${escapeHtml(a.agentKind)} · ${escapeHtml(a.title)}</div>
+                <div class="proactive-body">${escapeHtml(a.detail)}</div>
+              </div>
+            `
+            )
+            .join("");
+  }
+
   const handoffBox = $("#herderHandoffBox");
   if (handoffBox && h.handoff) {
     handoffBox.innerHTML = `
@@ -984,7 +1006,7 @@ $("#runSweepBtn")?.addEventListener("click", async () => {
 
 $("#exportReportBtn")?.addEventListener("click", async () => {
   const box = $("#healthReportBox");
-  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 38 项 Conformance 核验...</div>`;
+  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 40 项 Conformance 核验...</div>`;
   const data = await api("/api/report?conformance=1&save=1");
   if (!data.ok || !box) return;
   const r = data.report;
@@ -1147,6 +1169,31 @@ async function applyTraceFilter() {
 
 $("#traceDecisionFilter")?.addEventListener("change", () => void applyTraceFilter());
 $("#traceCategoryFilter")?.addEventListener("change", () => void applyTraceFilter());
+
+document.querySelectorAll("[data-safe-exec]").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const outBox = $("#herderExecOut");
+    const [binary, rawArgs] = String(btn.dataset.safeExec || "").split(":");
+    const args = rawArgs ? rawArgs.split(",") : [];
+    if (outBox) outBox.innerHTML = `<div class="card muted mono">执行白名单快检：${escapeHtml(binary)} ${escapeHtml(args.join(" "))}...</div>`;
+    const data = await api("/api/herder/exec", {
+      method: "POST",
+      body: JSON.stringify({ binary, args }),
+    });
+    if (!outBox) return;
+    const r = data.result;
+    const bodyText = (r?.stdout || r?.stderr || r?.blockedReason || "(empty)").trim();
+    outBox.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <strong class="mono">${escapeHtml(binary)} ${escapeHtml(args.join(" "))}</strong>
+          <span class="badge ${data.ok ? "notify" : "defer_to_digest"}">${data.ok ? `exit 0 · ${r.durationMs}ms` : "blocked/err"}</span>
+        </div>
+        <pre class="mono muted" style="margin:0;white-space:pre-wrap;max-height:140px;overflow:auto;">${escapeHtml(bodyText)}</pre>
+      </div>
+    `;
+  });
+});
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});

@@ -273,15 +273,20 @@ export class ApprovalPipeline {
 
   /**
    * Owner resolves a pending approval card (`allow`, `always_allow`, `deny`, `always_deny`).
+   * Strict Idempotency Lock (V2.2): if the item is no longer `pending`, returns immediately
+   * with `alreadyResolved: true` without flipping `finalAction` or creating duplicate rules.
    * Hard Guard hits can ONLY be approved once — never converted into an `always_allow` rule!
    */
   public resolveByOwner(
     itemId: string,
     decision: "allow" | "always_allow" | "deny" | "always_deny"
-  ): { item: ApprovalItem; createdRule: ApprovalRule | null } {
+  ): { item: ApprovalItem; createdRule: ApprovalRule | null; alreadyResolved: boolean } {
     const existing = this.store.getApprovalItem(itemId);
     if (!existing) {
       throw new Error(`Approval item not found: ${itemId}`);
+    }
+    if (existing.status !== "pending") {
+      return { item: existing, createdRule: null, alreadyResolved: true };
     }
 
     const now = new Date().toISOString();
@@ -317,7 +322,7 @@ export class ApprovalPipeline {
       this.store.saveApprovalRule(createdRule);
     }
 
-    return { item: updated, createdRule };
+    return { item: updated, createdRule, alreadyResolved: false };
   }
 
   /**
