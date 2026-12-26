@@ -266,6 +266,19 @@ export class McpToolRegistry {
         },
       },
       {
+        name: "jarvis_get_herder_session_detail",
+        description:
+          "Inspect full auditable timeline for a single Herder session including linked approvals, steering log, Watchdog alerts, and redacted disk artifact preview.",
+        riskLevel: "read_only",
+        inputSchema: {
+          type: "object",
+          properties: {
+            sessionId: { type: "string", description: "Herder session ID or prefix (e.g. hs_...)" },
+          },
+          required: ["sessionId"],
+        },
+      },
+      {
         name: "jarvis_get_cross_device_handoff",
         description:
           "Synthesize a Super-Input-to-Mini-Output cross-device handoff brief so the user can switch from desktop to mobile with one sentence.",
@@ -486,6 +499,11 @@ export class McpToolRegistry {
           activeRules: this.store.listApprovalRules(true),
           metrics: h.computeMetrics(),
         };
+        break;
+      }
+      case "jarvis_get_herder_session_detail": {
+        const sid = String(args.sessionId || "").trim();
+        data = this.orchestrator.getHerderEngine().getSessionDetail(sid);
         break;
       }
       case "jarvis_get_cross_device_handoff": {

@@ -416,7 +416,7 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
         };
       };
       assert.equal(reportJson.ok, true);
-      assert.equal(reportJson.report.version, "2.2.0");
+      assert.equal(reportJson.report.version, "2.3.0");
       assert.equal(reportJson.report.benchmark.totalCases, 50);
       assert.equal(reportJson.report.benchmark.falsePositiveInterruptionRate, 0);
       assert.ok(reportJson.report.skills.crystallizedCount >= 1);
@@ -514,6 +514,17 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       assert.equal(replayData.ok, true);
       assert.equal(replayData.alreadyResolved, true);
       assert.equal(replayData.session.status, "completed_verified");
+
+      // V2.3 Herder session full timeline detail endpoint
+      const detailRes = await fetch(`${base}/api/herder/sessions/${herdCreate.session.id}`);
+      assert.equal(detailRes.status, 200);
+      const detailData = (await detailRes.json()) as {
+        ok: boolean;
+        detail: { approvals: unknown[]; artifactPreview: string };
+      };
+      assert.equal(detailData.ok, true);
+      assert.ok(detailData.detail.approvals.length >= 1);
+      assert.ok(detailData.detail.artifactPreview.includes("补齐边界单测"));
 
       const handoffRes = await fetch(`${base}/api/herder/handoff`);
       const handoffData = (await handoffRes.json()) as {
@@ -859,10 +870,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 40 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 42 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 40);
+    assert.equal(report.total, 42);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 40);
+    assert.equal(report.passed, 42);
   });
 });

@@ -658,6 +658,20 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         return sendJson(res, 200, { ok: true, trustMode: mode });
       }
 
+      if (
+        method === "GET" &&
+        pathname.startsWith("/api/herder/sessions/") &&
+        !pathname.endsWith("/steer")
+      ) {
+        const sessionId = pathname.slice("/api/herder/sessions/".length);
+        const detail = orchestrator.getHerderEngine().getSessionDetail(sessionId);
+        return sendJson(res, detail ? 200 : 404, {
+          ok: Boolean(detail),
+          detail,
+          ...(detail ? {} : { error: `Herder session not found: ${sessionId}` }),
+        });
+      }
+
       if (method === "POST" && pathname === "/api/herder/sessions") {
         const body = await readBody(req);
         const title = String(body.title || "").trim();

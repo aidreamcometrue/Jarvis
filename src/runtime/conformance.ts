@@ -1293,6 +1293,48 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       detail: `mcpTools=${allMcpTools.length}, pwaWatchdog=${pwaHasWatchdogAndExec}, doctorOk=${finalDoc.ok}, bench=50/0%FPIR`,
     });
 
+    // C41: QuietEveningScheduler Proactive Stale-Backup Auto-Refresh & Fresh Skip
+    const bkpTmp = mkdtempSync(path.join(os.tmpdir(), "jarvis-autobkp-"));
+    try {
+      const bkpCfg = { ...config, dataDir: bkpTmp };
+      const bkpStore = new JarvisStore(bkpTmp);
+      const bkpOrch = new JarvisOrchestrator(bkpCfg, bkpStore);
+      const bkpSched = new QuietEveningScheduler(bkpCfg, bkpStore, bkpOrch);
+      const firstBkpTick = await bkpSched.tick(evening);
+      const postureAfter = evaluateSecurityPosture(bkpCfg, bkpStore);
+      const freshCheck = postureAfter.checks.find((c) => c.id === "backup_freshness");
+      const secondBkpTick = await bkpSched.tick(evening, { force: true });
+      const c41Pass =
+        firstBkpTick.backupRefreshed === true &&
+        Boolean(firstBkpTick.backupPath && existsSync(firstBkpTick.backupPath)) &&
+        freshCheck?.status === "pass" &&
+        secondBkpTick.backupRefreshed === false;
+      checks.push({
+        id: "C41",
+        name: "QuietEveningScheduler Proactive Stale-Backup Auto-Refresh",
+        pass: c41Pass,
+        detail: `firstRefreshed=${firstBkpTick.backupRefreshed}, posturePass=${freshCheck?.status === "pass"}, secondSkipped=${secondBkpTick.backupRefreshed === false}`,
+      });
+      bkpStore.close();
+    } finally {
+      rmSync(bkpTmp, { recursive: true, force: true });
+    }
+
+    // C42: Herder Session Full Timeline Detail Inspection & Redacted Artifact Preview
+    const sDetail = herder.getSessionDetail(dispatched.session.id);
+    const c42Pass =
+      Boolean(sDetail) &&
+      sDetail!.approvals.length >= 1 &&
+      sDetail!.session.steerLog.length >= 1 &&
+      Boolean(sDetail!.artifactPreview?.includes("额外补齐 token 毫秒转秒的单元测试")) &&
+      herder.getSessionDetail("hs_nonexistent_999") === null;
+    checks.push({
+      id: "C42",
+      name: "Herder Session Full Timeline Detail & Redacted Artifact Preview",
+      pass: c42Pass,
+      detail: `approvals=${sDetail?.approvals.length ?? 0}, steers=${sDetail?.session.steerLog.length ?? 0}, previewLen=${sDetail?.artifactPreview?.length ?? 0}`,
+    });
+
     store.close();
   } finally {
     rmSync(tmp, { recursive: true, force: true });

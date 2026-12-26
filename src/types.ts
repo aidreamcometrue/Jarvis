@@ -504,6 +504,8 @@ export interface QuietSchedulerTickResult {
   deferredCount: number;
   bloatCount: number;
   diaryWritten: boolean;
+  backupRefreshed?: boolean;
+  backupPath?: string | null;
   proactiveTrace: ProactiveTraceRecord | null;
   summary: string;
 }
@@ -808,6 +810,13 @@ export interface WatchdogAlert {
   kind: "stalled_approval" | "stalled_working" | "steer_loop";
   idleMinutes: number;
   detail: string;
+}
+
+export interface HerderSessionDetail {
+  session: HerderSession;
+  approvals: ApprovalItem[];
+  watchdogAlerts: WatchdogAlert[];
+  artifactPreview: string | null;
 }
 
 export interface FinOpsAttributionReport {

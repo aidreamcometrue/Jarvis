@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { LifeWorkBalanceEngine } from "../balance/lifeWorkEngine.ts";
 import type { JarvisStore } from "../storage/db.ts";
@@ -12,12 +12,14 @@ import type {
   DetectedLocalAgent,
   HerderMetricsReport,
   HerderSession,
+  HerderSessionDetail,
   HerderSteerEvent,
   HerderTrustMode,
   JarvisViewCard,
   LifeWorkDomain,
 } from "../types.ts";
 import { ApprovalPipeline } from "./approvalPipeline.ts";
+import { scanSessionWatchdog } from "./liveRunner.ts";
 import { redactSensitiveText } from "./redaction.ts";
 
 const LOCAL_AGENT_SPECS: Array<{ kind: AgentProfileKind; label: string; binary: string }> = [
@@ -83,6 +85,35 @@ export class HerderEngine {
   public setTrustMode(mode: HerderTrustMode): HerderTrustMode {
     this.store.setHerderTrustMode(mode);
     return mode;
+  }
+
+  /**
+   * Returns a complete auditable timeline for a single Herder session:
+   * session metadata, all linked approval records, Watchdog alerts, and
+   * a secret-redacted preview of the disk deliverable artifact.
+   */
+  public getSessionDetail(sessionId: string): HerderSessionDetail | null {
+    const session = this.store.getHerderSession(sessionId);
+    if (!session) return null;
+
+    const approvals = this.store
+      .listApprovalItems(150, false)
+      .filter((a) => a.sessionId === session.id);
+
+    const watchdogAlerts = scanSessionWatchdog([session]);
+
+    let artifactPreview: string | null = null;
+    if (session.artifactPath && existsSync(session.artifactPath)) {
+      const raw = readFileSync(session.artifactPath, "utf8");
+      artifactPreview = redactSensitiveText(raw).slice(0, 3000);
+    }
+
+    return {
+      session,
+      approvals,
+      watchdogAlerts,
+      artifactPreview,
+    };
   }
 
   /**

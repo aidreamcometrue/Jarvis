@@ -1,7 +1,10 @@
+import { existsSync, readdirSync, statSync } from "node:fs";
+import path from "node:path";
 import type { JarvisConfig } from "../config.ts";
 import type { JarvisOrchestrator } from "../core/orchestrator.ts";
 import { buildEveningDigest } from "../proactive/digest.ts";
 import type { JarvisStore } from "../storage/db.ts";
+import { writePortableBackupSnapshot } from "../storage/exporter.ts";
 import type {
   DeviceActivityMode,
   ProactiveTraceRecord,
@@ -145,14 +148,15 @@ export class QuietEveningScheduler {
       };
     }
 
-    // Consolidate daytime held-back digest, Persona Diary, and Subtraction hygiene check
+    // Consolidate daytime held-back digest, Persona Diary, Subtraction hygiene, and stale-backup refresh
     const digest = buildEveningDigest(this.store, dateStr);
     this.orchestrator.getMemoryEngine().writeDailyDiary(dateStr);
     const sub = this.orchestrator.getSubtractionCurator().audit(now.getTime());
+    const backupCheck = this.ensureFreshPortableBackup(now.getTime());
 
     // Zero-Noise Silence Rule: nothing worth surfacing -> consolidate quietly, zero pings
     if (digest.deferredCount === 0 && sub.totalBloatItems === 0) {
-      const summary = `静默完成 ${dateStr} 日记归档：今日无延后待看项且无冗余积压，保持彻底安静。`;
+      const summary = `静默完成 ${dateStr} 日记归档${backupCheck.backupRefreshed ? "与自动 SHA-256 备份保鲜" : ""}：今日无延后待看项且无冗余积压，保持彻底安静。`;
       this.store.saveSchedulerRun({
         runKey,
         status: "consolidated_silent",
@@ -167,6 +171,8 @@ export class QuietEveningScheduler {
         deferredCount: 0,
         bloatCount: 0,
         diaryWritten: true,
+        backupRefreshed: backupCheck.backupRefreshed,
+        backupPath: backupCheck.backupPath,
         proactiveTrace: null,
         summary,
       };
@@ -193,8 +199,8 @@ export class QuietEveningScheduler {
     }
 
     const summary = shouldNotifyUser
-      ? `已完成 ${dateStr} 晚间整合并通过防打扰门控轻触达（延后 ${digest.deferredCount} 条 / 减法 ${sub.totalBloatItems} 项）。`
-      : `已完成 ${dateStr} 晚间整合与日记落盘（防打扰门控判 ${trace.decision}，未主动打扰，手机端随时可查）。`;
+      ? `已完成 ${dateStr} 晚间整合并通过防打扰门控轻触达（延后 ${digest.deferredCount} 条 / 减法 ${sub.totalBloatItems} 项${backupCheck.backupRefreshed ? " / 自动刷新备份" : ""}）。`
+      : `已完成 ${dateStr} 晚间整合与日记落盘（防打扰门控判 ${trace.decision}，未主动打扰，手机端随时可查${backupCheck.backupRefreshed ? "，已静默刷新备份" : ""}）。`;
 
     this.store.saveSchedulerRun({
       runKey,
@@ -211,8 +217,42 @@ export class QuietEveningScheduler {
       deferredCount: digest.deferredCount,
       bloatCount: sub.totalBloatItems,
       diaryWritten: true,
+      backupRefreshed: backupCheck.backupRefreshed,
+      backupPath: backupCheck.backupPath,
       proactiveTrace: trace,
       summary,
     };
+  }
+
+  /**
+   * Silently refreshes the secret-free SHA-256 backup if missing or >= 6 days old
+   * (1-day proactive buffer ahead of the 7-day SecurityPosture freshness guard).
+   */
+  private ensureFreshPortableBackup(
+    nowMs: number,
+    maxAgeDays = 6
+  ): { backupRefreshed: boolean; backupPath: string | null } {
+    const backupDir = path.join(this.store.dataDir, "backups");
+    let newestMtime = -1;
+    let newestPath: string | null = null;
+    if (existsSync(backupDir)) {
+      const files = readdirSync(backupDir).filter(
+        (f) => f.startsWith("jarvis-backup-") && f.endsWith(".json")
+      );
+      for (const fn of files) {
+        const full = path.join(backupDir, fn);
+        const st = statSync(full);
+        if (st.mtimeMs > newestMtime) {
+          newestMtime = st.mtimeMs;
+          newestPath = full;
+        }
+      }
+    }
+    const ageDays = newestMtime > 0 ? Math.max(0, (nowMs - newestMtime) / (1000 * 3600 * 24)) : Infinity;
+    if (ageDays < maxAgeDays) {
+      return { backupRefreshed: false, backupPath: newestPath };
+    }
+    const { filePath } = writePortableBackupSnapshot(this.config, this.store, "personal_private");
+    return { backupRefreshed: true, backupPath: filePath };
   }
 }

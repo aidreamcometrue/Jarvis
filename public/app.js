@@ -262,14 +262,49 @@ function renderHerder() {
           <div class="card">
             <div class="card-header">
               <span><span class="badge ${s.status === "completed_verified" ? "notify" : s.status === "waiting_approval" ? "defer_to_digest" : "suppress_silent"}">${escapeHtml(s.agentKind)} · ${escapeHtml(s.status)}</span> <strong>${escapeHtml(s.title)}</strong></span>
-              <button class="del-btn" data-hsteer="${escapeHtml(s.id)}">插话纠偏</button>
+              <div class="btn-row">
+                <button class="del-btn" data-hdetail="${escapeHtml(s.id)}">详情</button>
+                <button class="del-btn" data-hsteer="${escapeHtml(s.id)}">插话纠偏</button>
+              </div>
             </div>
             <div class="muted">${escapeHtml(s.summary)}</div>
             <div class="mono muted" style="margin-top:4px;">${escapeHtml(s.id)} · 插话 ${s.steeredCount} 次 · 验收=${s.verified ? "✅" : "待完成"}</div>
+            <div class="session-detail-slot" data-detail-slot="${escapeHtml(s.id)}" style="margin-top:8px;"></div>
           </div>
         `
         )
         .join("");
+
+      sessionsBox.querySelectorAll("[data-hdetail]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const sid = btn.dataset.hdetail;
+          const slot = sessionsBox.querySelector(`[data-detail-slot="${sid}"]`);
+          if (!slot) return;
+          if (slot.innerHTML.trim()) {
+            slot.innerHTML = "";
+            return;
+          }
+          const data = await api(`/api/herder/sessions/${sid}`);
+          if (!data.ok || !data.detail) return;
+          const d = data.detail;
+          slot.innerHTML = `
+            <div style="padding-top:8px;border-top:1px solid var(--border);">
+              <div class="mono muted">审批 ${d.approvals.length} 条 · 插话 ${d.session.steerLog.length} 条 · Watchdog ${d.watchdogAlerts.length} 条</div>
+              ${d.approvals
+                .map(
+                  (a) =>
+                    `<div class="muted mono" style="margin-top:4px;">• [${escapeHtml(a.status)}] ${escapeHtml(a.redactedCommand)} (${escapeHtml(a.finalSource || a.suggestedSource)})</div>`
+                )
+                .join("")}
+              ${
+                d.artifactPreview
+                  ? `<pre class="mono muted" style="margin:6px 0 0;white-space:pre-wrap;max-height:130px;overflow:auto;">${escapeHtml(d.artifactPreview.slice(0, 600))}</pre>`
+                  : ""
+              }
+            </div>
+          `;
+        });
+      });
 
       sessionsBox.querySelectorAll("[data-hsteer]").forEach((btn) => {
         btn.addEventListener("click", async () => {
@@ -1006,7 +1041,7 @@ $("#runSweepBtn")?.addEventListener("click", async () => {
 
 $("#exportReportBtn")?.addEventListener("click", async () => {
   const box = $("#healthReportBox");
-  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 40 项 Conformance 核验...</div>`;
+  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 42 项 Conformance 核验...</div>`;
   const data = await api("/api/report?conformance=1&save=1");
   if (!data.ok || !box) return;
   const r = data.report;
