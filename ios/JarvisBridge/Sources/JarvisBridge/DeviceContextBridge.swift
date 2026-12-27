@@ -93,6 +93,39 @@ public struct HealthStatusResponse: Codable, Sendable {
     public let llmModel: String
 }
 
+/// Mirrors `GET /api/herder/handoff` so iOS Lock-Screen Widgets & Shortcuts can
+/// surface pending approvals and the one-sentence Cross-Device Handoff brief.
+public struct HerderHandoffSession: Codable, Sendable {
+    public let id: String
+    public let agentKind: String
+    public let title: String
+    public let status: String
+    public let steeredCount: Int
+}
+
+public struct HerderHandoffApproval: Codable, Sendable {
+    public let id: String
+    public let agentKind: String
+    public let redactedCommand: String
+    public let risk: String
+    public let suggestedReason: String
+}
+
+public struct HerderHandoffBrief: Codable, Sendable {
+    public let generatedAt: String
+    public let trustMode: String
+    public let headline: String
+    public let activeSessions: [HerderHandoffSession]
+    public let pendingApprovals: [HerderHandoffApproval]
+    public let topFocus: String?
+    public let oneLineResumePrompt: String
+}
+
+public struct HerderHandoffResponse: Codable, Sendable {
+    public let ok: Bool
+    public let handoff: HerderHandoffBrief
+}
+
 public enum JarvisBridgeError: Error, Sendable {
     case invalidEndpoint
     case httpFailure(statusCode: Int)
@@ -167,5 +200,12 @@ public actor JarvisContextClient {
         let request = try makeRequest(path: "/api/health", method: "GET")
         let data = try await execute(request)
         return try JSONDecoder().decode(HealthStatusResponse.self, from: data)
+    }
+
+    /// Fetches the V2.0 Super-Input-to-Mini-Output cross-device handoff brief for iOS widgets/Shortcuts.
+    public func fetchHerderHandoff() async throws -> HerderHandoffResponse {
+        let request = try makeRequest(path: "/api/herder/handoff", method: "GET")
+        let data = try await execute(request)
+        return try JSONDecoder().decode(HerderHandoffResponse.self, from: data)
     }
 }

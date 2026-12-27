@@ -416,7 +416,7 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
         };
       };
       assert.equal(reportJson.ok, true);
-      assert.equal(reportJson.report.version, "2.3.0");
+      assert.equal(reportJson.report.version, "2.4.0");
       assert.equal(reportJson.report.benchmark.totalCases, 50);
       assert.equal(reportJson.report.benchmark.falsePositiveInterruptionRate, 0);
       assert.ok(reportJson.report.skills.crystallizedCount >= 1);
@@ -525,6 +525,19 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       assert.equal(detailData.ok, true);
       assert.ok(detailData.detail.approvals.length >= 1);
       assert.ok(detailData.detail.artifactPreview.includes("补齐边界单测"));
+
+      // V2.4 Crystallize verified Herder session into reusable Markdown Skill
+      const hCrysRes = await fetch(
+        `${base}/api/herder/sessions/${herdCreate.session.id}/crystallize`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }
+      );
+      assert.equal(hCrysRes.status, 200);
+      const hCrysData = (await hCrysRes.json()) as {
+        ok: boolean;
+        skill: { sourceJobId: string; slug: string };
+      };
+      assert.equal(hCrysData.ok, true);
+      assert.equal(hCrysData.skill.sourceJobId, herdCreate.session.id);
 
       const handoffRes = await fetch(`${base}/api/herder/handoff`);
       const handoffData = (await handoffRes.json()) as {
@@ -870,10 +883,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 42 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 44 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 42);
+    assert.equal(report.total, 44);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 42);
+    assert.equal(report.passed, 44);
   });
 });

@@ -264,6 +264,11 @@ function renderHerder() {
               <span><span class="badge ${s.status === "completed_verified" ? "notify" : s.status === "waiting_approval" ? "defer_to_digest" : "suppress_silent"}">${escapeHtml(s.agentKind)} · ${escapeHtml(s.status)}</span> <strong>${escapeHtml(s.title)}</strong></span>
               <div class="btn-row">
                 <button class="del-btn" data-hdetail="${escapeHtml(s.id)}">详情</button>
+                ${
+                  s.status === "completed_verified" && s.verified
+                    ? `<button class="del-btn" data-hcrys="${escapeHtml(s.id)}">沉淀 Skill</button>`
+                    : ""
+                }
                 <button class="del-btn" data-hsteer="${escapeHtml(s.id)}">插话纠偏</button>
               </div>
             </div>
@@ -303,6 +308,19 @@ function renderHerder() {
               }
             </div>
           `;
+        });
+      });
+
+      sessionsBox.querySelectorAll("[data-hcrys]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const res = await api(`/api/herder/sessions/${btn.dataset.hcrys}/crystallize`, {
+            method: "POST",
+            body: "{}",
+          });
+          if (!res.ok) {
+            alert(`沉淀未通过：${res.error || "会话尚未完成验收"}`);
+          }
+          await refreshState();
         });
       });
 
@@ -1041,7 +1059,7 @@ $("#runSweepBtn")?.addEventListener("click", async () => {
 
 $("#exportReportBtn")?.addEventListener("click", async () => {
   const box = $("#healthReportBox");
-  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 42 项 Conformance 核验...</div>`;
+  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 44 项 Conformance 核验...</div>`;
   const data = await api("/api/report?conformance=1&save=1");
   if (!data.ok || !box) return;
   const r = data.report;

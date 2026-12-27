@@ -65,6 +65,7 @@ export async function handleChannelInput(
         "/herd <codex|claude|agy|pi|jarvis> <任务> — 派发任务给本地智能体并走独立审批管道",
         "/steer <hs_id> <插话要求> — 全双工实时插话改向（不中断重启）",
         "/session <hs_id> — 查看单任务的完整审批溯源、插话时间线与交付产物预览",
+        "/crystallize <hs_id|job_id> — 将已验收任务防污染沉淀为可复用 Markdown Skill",
         "/trust <observe|assist|auto> — 切换信任阶梯（观察 / 规则辅助 / 自动低危）",
         "/handoff — 生成跨端一句接续简报（Super Input → Mini Output）",
         "/watchdog — 扫描主管看板挂起超时或反复插话卡死会话（0 Token）",
@@ -82,7 +83,7 @@ export async function handleChannelInput(
         "/sweep — 扫描多组效用阈值，输出 FPIR vs 高价值命中率 Pareto 权衡表",
         "/calibrate — 联合线上负反馈与离线安全窗，输出个性化阈值调参建议",
         "/security — 一键自检运行态安全姿态（白名单 / 鉴权口令 / 备份新鲜度，零密钥输出）",
-        "/report — 导出 V2.3 端到端健康与评测总卡（含 42 项铁律 + 50 场景 + FinOps）",
+        "/report — 导出 V2.4 端到端健康与评测总卡（含 44 项铁律 + 50 场景 + FinOps）",
         "/diff — 对比最新两份历史评测基线快照，自动检出 FPIR / 延迟 / 铁律退化",
         "/doctor — 运行 6 项一键环境与运行态自检（Node / SQLite / 目录 / 安全 / 零误打扰门禁）",
         "/scheduler — 查看晚间静默调度器窗口与近期自动整合记录",
@@ -518,6 +519,22 @@ export async function handleChannelInput(
         ...s.steerLog.map((e, i) => `  • 插话#${i + 1} [${e.sourceDevice}]: ${e.instruction}`),
       ].join("\n"),
     };
+  }
+
+  if (trimmed.startsWith("/crystallize ")) {
+    const targetId = trimmed.slice(13).trim();
+    try {
+      const skill = targetId.startsWith("hs_")
+        ? orchestrator.getSkillCrystallizer().crystallizeFromHerderSession(targetId)
+        : orchestrator.getSkillCrystallizer().crystallizeFromJob(targetId);
+      return {
+        replyText: `✨ 已通过防污染验收入库并沉淀 Skill：${skill.title} (${skill.slug}.md · ${skill.stepsSummary.length} 步)`,
+      };
+    } catch (e) {
+      return {
+        replyText: `沉淀被门控拒绝：${e instanceof Error ? e.message : String(e)}`,
+      };
+    }
   }
 
   if (trimmed === "/test_push") {

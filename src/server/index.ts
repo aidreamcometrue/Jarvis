@@ -703,6 +703,28 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
       if (
         method === "POST" &&
         pathname.startsWith("/api/herder/sessions/") &&
+        pathname.endsWith("/crystallize")
+      ) {
+        const sessionId = pathname.slice(
+          "/api/herder/sessions/".length,
+          -"/crystallize".length
+        );
+        try {
+          const skill = orchestrator
+            .getSkillCrystallizer()
+            .crystallizeFromHerderSession(sessionId);
+          return sendJson(res, 200, { ok: true, skill });
+        } catch (e) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
+      }
+
+      if (
+        method === "POST" &&
+        pathname.startsWith("/api/herder/sessions/") &&
         pathname.endsWith("/steer")
       ) {
         const sessionId = pathname.slice("/api/herder/sessions/".length, -"/steer".length);

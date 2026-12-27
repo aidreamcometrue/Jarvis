@@ -1335,6 +1335,72 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       detail: `approvals=${sDetail?.approvals.length ?? 0}, steers=${sDetail?.session.steerLog.length ?? 0}, previewLen=${sDetail?.artifactPreview?.length ?? 0}`,
     });
 
+    // C43: Herder Verified Session -> Skill Crystallization Anti-Pollution Gate & Matcher Reuse
+    herder.setTrustMode("observe");
+    const pendingHerd = herder.dispatchSession({
+      agentKind: "claude_code",
+      title: "未批准的危险发布草稿",
+      requestedCommand: "git push origin main",
+    });
+    let rejectedPendingHerd = false;
+    try {
+      orch.getSkillCrystallizer().crystallizeFromHerderSession(pendingHerd.session.id);
+    } catch (err) {
+      rejectedPendingHerd =
+        err instanceof Error && err.message.includes("Anti-pollution gate rejected");
+    }
+    const hSkill1 = orch
+      .getSkillCrystallizer()
+      .crystallizeFromHerderSession(dispatched.session.id);
+    const hSkill2 = orch
+      .getSkillCrystallizer()
+      .crystallizeFromHerderSession(dispatched.session.id);
+    const hSkillMd = existsSync(hSkill1.markdownPath)
+      ? readFileSync(hSkill1.markdownPath, "utf8")
+      : "";
+    const matchedHerderSkill = orch
+      .getJobRunner()
+      .getSkillMatcher()
+      .match({ query: "修复登录 401 问题", domain: "work" });
+    const c43Pass =
+      rejectedPendingHerd &&
+      hSkill1.id === hSkill2.id &&
+      hSkillMd.includes("codex") &&
+      hSkillMd.includes("额外补齐 token 毫秒转秒的单元测试") &&
+      matchedHerderSkill?.skill.id === hSkill1.id;
+    checks.push({
+      id: "C43",
+      name: "Herder Verified Session -> Skill Crystallization & Matcher Reuse",
+      pass: c43Pass,
+      detail: `rejectedPending=${rejectedPendingHerd}, idempotent=${hSkill1.id === hSkill2.id}, matched=${matchedHerderSkill?.skill.slug ?? "none"}`,
+    });
+
+    // C44: Swift 6 JarvisBridge HerderHandoff Contract Parity & Cross-Platform Guards
+    const swiftPath = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "../../ios/JarvisBridge/Sources/JarvisBridge/DeviceContextBridge.swift"
+    );
+    const swiftSrc = readFileSync(swiftPath, "utf8");
+    const liveHandoff = herder.buildCrossDeviceHandoff(orch.getBalanceEngine());
+    const handoffShapeOk =
+      typeof liveHandoff.generatedAt === "string" &&
+      typeof liveHandoff.trustMode === "string" &&
+      typeof liveHandoff.headline === "string" &&
+      typeof liveHandoff.oneLineResumePrompt === "string" &&
+      Array.isArray(liveHandoff.activeSessions) &&
+      Array.isArray(liveHandoff.pendingApprovals);
+    const c44Pass =
+      swiftSrc.includes("func fetchHerderHandoff()") &&
+      swiftSrc.includes("struct HerderHandoffResponse") &&
+      swiftSrc.includes("canImport(FoundationNetworking)") &&
+      handoffShapeOk;
+    checks.push({
+      id: "C44",
+      name: "Swift 6 JarvisBridge HerderHandoff Contract & Cross-Platform Parity",
+      pass: c44Pass,
+      detail: `swiftApi=${swiftSrc.includes("func fetchHerderHandoff()")}, linuxGuard=${swiftSrc.includes("canImport(FoundationNetworking)")}, jsonParity=${handoffShapeOk}`,
+    });
+
     store.close();
   } finally {
     rmSync(tmp, { recursive: true, force: true });
