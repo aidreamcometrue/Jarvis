@@ -1401,6 +1401,52 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       detail: `swiftApi=${swiftSrc.includes("func fetchHerderHandoff()")}, linuxGuard=${swiftSrc.includes("canImport(FoundationNetworking)")}, jsonParity=${handoffShapeOk}`,
     });
 
+    // C45: Herder Dispatch Auto-Skill Matching, Domain Privacy Isolation & ReuseCount Increment
+    const lifeHerdDispatch = herder.dispatchSession({
+      agentKind: "jarvis_local",
+      title: "修复登录 401 复盘",
+      domain: "life",
+      requestedCommand: "npm test",
+    });
+    const workHerdDispatch = herder.dispatchSession({
+      agentKind: "codex",
+      title: "修复登录 401 接口回归",
+      domain: "work",
+      requestedCommand: "npm test",
+    });
+    const hSkillAfter = store.listCrystallizedSkills(100).find((s) => s.id === hSkill1.id);
+    const workHerdArtifact =
+      workHerdDispatch.session.artifactPath && existsSync(workHerdDispatch.session.artifactPath)
+        ? readFileSync(workHerdDispatch.session.artifactPath, "utf8")
+        : "";
+    const c45Pass =
+      lifeHerdDispatch.session.matchedSkillSlug === null &&
+      workHerdDispatch.session.matchedSkillId === hSkill1.id &&
+      workHerdDispatch.session.matchedSkillSlug === hSkill1.slug &&
+      hSkillAfter?.reuseCount === 1 &&
+      workHerdArtifact.includes("Reused Verified Skill");
+    checks.push({
+      id: "C45",
+      name: "Herder Dispatch Auto-Skill Matching & Cross-Domain Privacy Firewall",
+      pass: c45Pass,
+      detail: `lifeBlocked=${lifeHerdDispatch.session.matchedSkillSlug === null}, matched=${workHerdDispatch.session.matchedSkillSlug ?? "none"}, reuseCount=${hSkillAfter?.reuseCount ?? 0}`,
+    });
+
+    // C46: Weekly Review Unified Herder North-Star Telemetry Integration
+    const weeklyWithHerder = buildWeeklyReview(store);
+    const c46Pass =
+      weeklyWithHerder.herderSummary.verifiedTasksCount >= 1 &&
+      weeklyWithHerder.herderSummary.tasksPerIntervention > 0 &&
+      weeklyWithHerder.herderSummary.suggestionAgreementRate === 1 &&
+      weeklyWithHerder.markdown.includes("主管协同北极星") &&
+      weeklyWithHerder.viewCard.fallback.includes("主管协同");
+    checks.push({
+      id: "C46",
+      name: "Weekly Review Unified Herder North-Star Collaboration Metrics",
+      pass: c46Pass,
+      detail: `verified=${weeklyWithHerder.herderSummary.verifiedTasksCount}, tasksPerInt=${weeklyWithHerder.herderSummary.tasksPerIntervention}, agree=${weeklyWithHerder.herderSummary.suggestionAgreementRate}`,
+    });
+
     store.close();
   } finally {
     rmSync(tmp, { recursive: true, force: true });

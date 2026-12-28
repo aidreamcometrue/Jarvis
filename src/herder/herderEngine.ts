@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { LifeWorkBalanceEngine } from "../balance/lifeWorkEngine.ts";
+import { SkillMatcher } from "../skills/matcher.ts";
 import type { JarvisStore } from "../storage/db.ts";
 import type {
   AgentProfileKind,
@@ -17,6 +18,7 @@ import type {
   HerderTrustMode,
   JarvisViewCard,
   LifeWorkDomain,
+  SkillMatchResult,
 } from "../types.ts";
 import { ApprovalPipeline } from "./approvalPipeline.ts";
 import { scanSessionWatchdog } from "./liveRunner.ts";
@@ -54,10 +56,12 @@ function isBinaryInstalled(binary: string): boolean {
 export class HerderEngine {
   private readonly store: JarvisStore;
   private readonly approvals: ApprovalPipeline;
+  private readonly matcher: SkillMatcher;
 
   constructor(store: JarvisStore) {
     this.store = store;
     this.approvals = new ApprovalPipeline(store);
+    this.matcher = new SkillMatcher(store);
   }
 
   public getApprovalPipeline(): ApprovalPipeline {
@@ -128,7 +132,12 @@ export class HerderEngine {
     domain?: LifeWorkDomain;
     requestedCommand?: string;
     tool?: string;
-  }): { session: HerderSession; approval: ApprovalItem } {
+    reuseSkill?: boolean;
+  }): {
+    session: HerderSession;
+    approval: ApprovalItem;
+    matchedSkill: SkillMatchResult | null;
+  } {
     const now = new Date().toISOString();
     const id = `hs_${randomUUID().slice(0, 8)}`;
     const agentKind: AgentProfileKind = input.agentKind ?? "codex";
@@ -136,6 +145,20 @@ export class HerderEngine {
     const title = redactSensitiveText(input.title.trim());
     const goal = redactSensitiveText((input.goal || input.title).trim());
     const domain: LifeWorkDomain = input.domain ?? "work";
+
+    const matchedSkill =
+      input.reuseSkill === false
+        ? null
+        : this.matcher.match({
+            query: `${title} ${goal}`,
+            domain,
+          });
+    if (matchedSkill) {
+      const incremented = this.store.incrementSkillReuseCount(matchedSkill.skill.id);
+      if (incremented) {
+        matchedSkill.skill = incremented;
+      }
+    }
 
     const inferredCmd =
       input.requestedCommand?.trim() ||
@@ -156,6 +179,9 @@ export class HerderEngine {
     const artifactPath = path.join(this.store.dataDir, "jobs", `${id}.md`);
     const isApprovedNow = approval.status === "auto_resolved" && approval.finalAction === "allow";
     const isDeniedNow = approval.status === "auto_resolved" && approval.finalAction === "deny";
+    const reuseNote = matchedSkill
+      ? `（自动复用同域已验收 Skill「${matchedSkill.skill.slug}」· 累计 ${matchedSkill.skill.reuseCount} 次）`
+      : "";
 
     const session: HerderSession = {
       id,
@@ -170,16 +196,22 @@ export class HerderEngine {
           ? "cancelled"
           : "waiting_approval",
       summary: isApprovedNow
-        ? `已完成「${title}」（审批管道依 ${approval.finalSource} 自动放行 ${approval.commandHead}，磁盘产物已验真）。出处：任务「${title}」`
+        ? `已完成「${title}」${reuseNote}（审批管道依 ${approval.finalSource} 自动放行 ${approval.commandHead}，磁盘产物已验真）。出处：任务「${title}」`
         : isDeniedNow
           ? `已按规则拒绝动作「${approval.redactedCommand}」，任务已安全停止。出处：审批规则`
-          : `已派发给 ${agentKind}，当前停在审批卡（${approval.id}）：${approval.suggestedReason}`,
+          : `已派发给 ${agentKind}${reuseNote}，当前停在审批卡（${approval.id}）：${approval.suggestedReason}`,
       steeredCount: 0,
       steerLog: [],
       pendingApprovalId: approval.status === "pending" ? approval.id : null,
+      matchedSkillId: matchedSkill ? matchedSkill.skill.id : null,
+      matchedSkillSlug: matchedSkill ? matchedSkill.skill.slug : null,
       artifactPath,
       verified: false,
-      sources: [`agent:${agentKind}`, `approval:${approval.id}`],
+      sources: [
+        `agent:${agentKind}`,
+        `approval:${approval.id}`,
+        ...(matchedSkill ? [`skill:${matchedSkill.skill.slug}`] : []),
+      ],
       createdAt: now,
       updatedAt: now,
     };
@@ -189,7 +221,7 @@ export class HerderEngine {
       session.verified = existsSync(artifactPath) && statSync(artifactPath).size > 0;
     }
     this.store.saveHerderSession(session);
-    return { session, approval };
+    return { session, approval, matchedSkill };
   }
 
   /**
@@ -478,6 +510,9 @@ export class HerderEngine {
       `- **Workspace**: \`${session.workspace}\``,
       `- **Status**: \`${session.status}\``,
       `- **Goal**: ${session.goal}`,
+      ...(session.matchedSkillSlug
+        ? [`- **Reused Verified Skill**: \`${session.matchedSkillSlug}\``]
+        : []),
       `- **Updated At**: ${session.updatedAt}`,
       "",
       "## Approval Provenance",

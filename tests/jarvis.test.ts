@@ -416,7 +416,7 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
         };
       };
       assert.equal(reportJson.ok, true);
-      assert.equal(reportJson.report.version, "2.4.0");
+      assert.equal(reportJson.report.version, "2.5.0");
       assert.equal(reportJson.report.benchmark.totalCases, 50);
       assert.equal(reportJson.report.benchmark.falsePositiveInterruptionRate, 0);
       assert.ok(reportJson.report.skills.crystallizedCount >= 1);
@@ -538,6 +538,32 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       };
       assert.equal(hCrysData.ok, true);
       assert.equal(hCrysData.skill.sourceJobId, herdCreate.session.id);
+
+      // V2.5 Herder dispatch auto-matches crystallized skill in same domain & surfaces in weekly review
+      const herdReuseRes = await fetch(`${base}/api/herder/sessions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          agentKind: "codex",
+          title: "修复登录 401 边界回归",
+          domain: "work",
+          requestedCommand: "npm test",
+        }),
+      });
+      const herdReuse = (await herdReuseRes.json()) as {
+        ok: boolean;
+        session: { matchedSkillSlug: string | null };
+      };
+      assert.equal(herdReuse.ok, true);
+      assert.equal(herdReuse.session.matchedSkillSlug, hCrysData.skill.slug);
+
+      const weeklyAfterRes = await fetch(`${base}/api/weekly`);
+      const weeklyAfter = (await weeklyAfterRes.json()) as {
+        ok: boolean;
+        weekly: { herderSummary: { verifiedTasksCount: number } };
+      };
+      assert.equal(weeklyAfter.ok, true);
+      assert.ok(weeklyAfter.weekly.herderSummary.verifiedTasksCount >= 1);
 
       const handoffRes = await fetch(`${base}/api/herder/handoff`);
       const handoffData = (await handoffRes.json()) as {
@@ -883,10 +909,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 44 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 46 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 44);
+    assert.equal(report.total, 46);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 44);
+    assert.equal(report.passed, 46);
   });
 });

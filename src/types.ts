@@ -268,6 +268,14 @@ export interface WeeklyReviewReport {
   feedbackDismissed: number;
   totalTokens7d: number;
   estimatedUsd7d: number;
+  herderSummary: {
+    trustMode: HerderTrustMode;
+    verifiedTasksCount: number;
+    tasksPerIntervention: number;
+    interruptionsSavedPct: number;
+    suggestionAgreementRate: number | null;
+    activeRulesCount: number;
+  };
   headline: string;
   viewCard: JarvisViewCard;
   markdown: string;
@@ -688,6 +696,8 @@ export interface HerderSession {
   steeredCount: number;
   steerLog: HerderSteerEvent[];
   pendingApprovalId: string | null;
+  matchedSkillId?: string | null;
+  matchedSkillSlug?: string | null;
   artifactPath: string | null;
   verified: boolean;
   sources: string[];

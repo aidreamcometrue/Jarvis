@@ -1,3 +1,4 @@
+import { HerderEngine } from "../herder/herderEngine.ts";
 import type { JarvisStore } from "../storage/db.ts";
 import type {
   CumulativeFatigueAlert,
@@ -115,6 +116,20 @@ export function buildWeeklyReview(
   ).length;
 
   const heldBackTotal = totalDeferred + totalSuppressedNoise;
+  const herderMetrics = new HerderEngine(store).computeMetrics();
+  const herderSummary = {
+    trustMode: herderMetrics.trustMode,
+    verifiedTasksCount: herderMetrics.verifiedTasksCount,
+    tasksPerIntervention: herderMetrics.tasksPerIntervention,
+    interruptionsSavedPct: herderMetrics.interruptionsSavedPct,
+    suggestionAgreementRate: herderMetrics.suggestionAgreementRate,
+    activeRulesCount: herderMetrics.activeRulesCount,
+  };
+  const agreeDisplay =
+    herderSummary.suggestionAgreementRate === null
+      ? "采样中"
+      : `${(herderSummary.suggestionAgreementRate * 100).toFixed(0)}%`;
+
   const headline =
     cumulativeFatigueAlert.level === "high"
       ? `${cumulativeFatigueAlert.reason}，建议优先恢复体力`
@@ -134,6 +149,7 @@ export function buildWeeklyReview(
       : []),
     `- 防打扰战绩：放行 ${totalNotified} 次 | 延后汇总 ${totalDeferred} 条 | 静默拦噪 ${totalSuppressedNoise} 条`,
     `- 用户反馈：采纳 ${feedbackAccepted} / 拒收或静音 ${feedbackDismissed}`,
+    `- 主管协同（${herderSummary.trustMode}）：已验收 ${herderSummary.verifiedTasksCount} 项 | 单位介入产出 ${herderSummary.tasksPerIntervention} | 自动省打扰 ${herderSummary.interruptionsSavedPct}% | 建议一致率 ${agreeDisplay}`,
     `- 7 日 FinOps：${finops.totalTokens} tokens (约 $${finops.estimatedUsd.toFixed(4)})`,
   ].join("\n");
 
@@ -170,6 +186,7 @@ export function buildWeeklyReview(
     `- **身体与节奏**：记录 ${telemetries.length} 天｜平均睡眠 **${sleepDisplay}**｜完成训练 **${workoutDays}** 天｜连续低睡眠 **${consecutiveLowSleepDays}** 天｜连续高负荷 **${consecutiveOverworkDays}** 天`,
     `- **累积疲劳预警**：\`${cumulativeFatigueAlert.level.toUpperCase()}\` — ${cumulativeFatigueAlert.reason}`,
     `- **防打扰统计**：放行 **${totalNotified}** 次｜延后简报 **${totalDeferred}** 条｜静默拦噪 **${totalSuppressedNoise}** 条（采纳 ${feedbackAccepted} / 拒收 ${feedbackDismissed}）`,
+    `- **主管协同北极星**：模式 \`${herderSummary.trustMode}\`｜已验收任务 **${herderSummary.verifiedTasksCount}**｜单位介入有效产出 **${herderSummary.tasksPerIntervention}**｜自动省打扰 **${herderSummary.interruptionsSavedPct}%**｜建议一致率 **${agreeDisplay}**`,
     `- **FinOps 账本**：共调用 ${finops.calls} 次（L0:${finops.byTier.L0 ?? 0} / L1:${finops.byTier.L1 ?? 0} / L2:${finops.byTier.L2 ?? 0}），累计 **${finops.totalTokens}** tokens（约 **$${finops.estimatedUsd.toFixed(4)}**）`,
     "",
   ].join("\n");
@@ -191,6 +208,7 @@ export function buildWeeklyReview(
     feedbackDismissed,
     totalTokens7d: finops.totalTokens,
     estimatedUsd7d: finops.estimatedUsd,
+    herderSummary,
     headline,
     viewCard,
     markdown,

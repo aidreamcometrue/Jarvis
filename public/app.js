@@ -273,7 +273,7 @@ function renderHerder() {
               </div>
             </div>
             <div class="muted">${escapeHtml(s.summary)}</div>
-            <div class="mono muted" style="margin-top:4px;">${escapeHtml(s.id)} · 插话 ${s.steeredCount} 次 · 验收=${s.verified ? "✅" : "待完成"}</div>
+            <div class="mono muted" style="margin-top:4px;">${escapeHtml(s.id)} · 插话 ${s.steeredCount} 次 · 验收=${s.verified ? "✅" : "待完成"}${s.matchedSkillSlug ? ` · 复用 ${escapeHtml(s.matchedSkillSlug)}` : ""}</div>
             <div class="session-detail-slot" data-detail-slot="${escapeHtml(s.id)}" style="margin-top:8px;"></div>
           </div>
         `
@@ -404,6 +404,11 @@ function renderBalance() {
                <span class="badge ${state.weekly.cumulativeFatigueAlert?.level === "high" ? "defer_to_digest" : "suppress_silent"}">${state.weekly.totalTokens7d} tok · $${state.weekly.estimatedUsd7d.toFixed(4)}</span>
              </div>
              <div class="muted">${escapeHtml(state.weekly.headline)}</div>
+             ${
+               state.weekly.herderSummary
+                 ? `<div class="muted mono" style="margin-top:4px;">主管协同(${escapeHtml(state.weekly.herderSummary.trustMode)})：单位介入产出 ${state.weekly.herderSummary.tasksPerIntervention} · 省打扰 ${state.weekly.herderSummary.interruptionsSavedPct}%</div>`
+                 : ""
+             }
              ${
                state.weekly.cumulativeFatigueAlert?.active
                  ? `<div class="muted" style="margin-top:6px;color:var(--warn);">⚠️ ${escapeHtml(state.weekly.cumulativeFatigueAlert.recommendation)}</div>`
@@ -1059,7 +1064,7 @@ $("#runSweepBtn")?.addEventListener("click", async () => {
 
 $("#exportReportBtn")?.addEventListener("click", async () => {
   const box = $("#healthReportBox");
-  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 44 项 Conformance 核验...</div>`;
+  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 46 项 Conformance 核验...</div>`;
   const data = await api("/api/report?conformance=1&save=1");
   if (!data.ok || !box) return;
   const r = data.report;

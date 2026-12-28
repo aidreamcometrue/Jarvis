@@ -83,7 +83,7 @@ export async function handleChannelInput(
         "/sweep — 扫描多组效用阈值，输出 FPIR vs 高价值命中率 Pareto 权衡表",
         "/calibrate — 联合线上负反馈与离线安全窗，输出个性化阈值调参建议",
         "/security — 一键自检运行态安全姿态（白名单 / 鉴权口令 / 备份新鲜度，零密钥输出）",
-        "/report — 导出 V2.4 端到端健康与评测总卡（含 44 项铁律 + 50 场景 + FinOps）",
+        "/report — 导出 V2.5 端到端健康与评测总卡（含 46 项铁律 + 50 场景 + FinOps）",
         "/diff — 对比最新两份历史评测基线快照，自动检出 FPIR / 延迟 / 铁律退化",
         "/doctor — 运行 6 项一键环境与运行态自检（Node / SQLite / 目录 / 安全 / 零误打扰门禁）",
         "/scheduler — 查看晚间静默调度器窗口与近期自动整合记录",

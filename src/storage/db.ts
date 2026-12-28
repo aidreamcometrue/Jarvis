@@ -249,6 +249,8 @@ export class JarvisStore {
         steered_count INTEGER NOT NULL DEFAULT 0,
         steer_log_json TEXT NOT NULL,
         pending_approval_id TEXT,
+        matched_skill_id TEXT,
+        matched_skill_slug TEXT,
         artifact_path TEXT,
         verified INTEGER NOT NULL DEFAULT 0,
         sources_json TEXT NOT NULL,
@@ -304,6 +306,17 @@ export class JarvisStore {
     }
     if (!jobCols.includes("matched_skill_slug")) {
       this.db.exec(`ALTER TABLE background_jobs ADD COLUMN matched_skill_slug TEXT`);
+    }
+
+    // Backwards-compatible migration for existing V2.0-V2.4 herder_sessions tables
+    const herdCols = (
+      this.db.prepare(`PRAGMA table_info(herder_sessions)`).all() as Array<Record<string, unknown>>
+    ).map((c) => String(c.name));
+    if (!herdCols.includes("matched_skill_id")) {
+      this.db.exec(`ALTER TABLE herder_sessions ADD COLUMN matched_skill_id TEXT`);
+    }
+    if (!herdCols.includes("matched_skill_slug")) {
+      this.db.exec(`ALTER TABLE herder_sessions ADD COLUMN matched_skill_slug TEXT`);
     }
   }
 
@@ -1299,8 +1312,9 @@ export class JarvisStore {
       .prepare(
         `INSERT OR REPLACE INTO herder_sessions
          (id, agent_kind, title, goal, workspace, domain, status, summary, steered_count,
-          steer_log_json, pending_approval_id, artifact_path, verified, sources_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          steer_log_json, pending_approval_id, matched_skill_id, matched_skill_slug,
+          artifact_path, verified, sources_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         session.id,
@@ -1314,6 +1328,8 @@ export class JarvisStore {
         session.steeredCount,
         JSON.stringify(session.steerLog),
         session.pendingApprovalId,
+        session.matchedSkillId ?? null,
+        session.matchedSkillSlug ?? null,
         session.artifactPath,
         session.verified ? 1 : 0,
         JSON.stringify(session.sources),
@@ -1347,6 +1363,8 @@ export class JarvisStore {
       steeredCount: Number(r.steered_count),
       steerLog: JSON.parse(String(r.steer_log_json)),
       pendingApprovalId: r.pending_approval_id ? String(r.pending_approval_id) : null,
+      matchedSkillId: r.matched_skill_id ? String(r.matched_skill_id) : null,
+      matchedSkillSlug: r.matched_skill_slug ? String(r.matched_skill_slug) : null,
       artifactPath: r.artifact_path ? String(r.artifact_path) : null,
       verified: Boolean(r.verified),
       sources: JSON.parse(String(r.sources_json)),
