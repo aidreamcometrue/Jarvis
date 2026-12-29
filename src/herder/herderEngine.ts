@@ -219,6 +219,11 @@ export class HerderEngine {
     this.writeSessionArtifact(session, approval);
     if (session.status === "completed_verified") {
       session.verified = existsSync(artifactPath) && statSync(artifactPath).size > 0;
+      if (session.verified && session.matchedSkillId) {
+        this.store.recordSkillOutcome(session.matchedSkillId, "verified_success");
+      }
+    } else if (session.status === "cancelled" && session.matchedSkillId) {
+      this.store.recordSkillOutcome(session.matchedSkillId, "rejected_or_failed");
     }
     this.store.saveHerderSession(session);
     return { session, approval, matchedSkill };
@@ -312,11 +317,17 @@ export class HerderEngine {
             Boolean(session.artifactPath) &&
             existsSync(session.artifactPath!) &&
             statSync(session.artifactPath!).size > 0;
+          if (session.verified && session.matchedSkillId) {
+            this.store.recordSkillOutcome(session.matchedSkillId, "verified_success");
+          }
         } else {
           session.status = "cancelled";
           session.verified = false;
           session.summary = `本人已拒绝「${item.redactedCommand}」，任务已安全终止。出处：审批记录 ${item.id}`;
           this.writeSessionArtifact(session, item);
+          if (session.matchedSkillId) {
+            this.store.recordSkillOutcome(session.matchedSkillId, "rejected_or_failed");
+          }
         }
         this.store.saveHerderSession(session);
       }

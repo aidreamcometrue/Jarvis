@@ -416,7 +416,7 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
         };
       };
       assert.equal(reportJson.ok, true);
-      assert.equal(reportJson.report.version, "2.5.0");
+      assert.equal(reportJson.report.version, "2.6.0");
       assert.equal(reportJson.report.benchmark.totalCases, 50);
       assert.equal(reportJson.report.benchmark.falsePositiveInterruptionRate, 0);
       assert.ok(reportJson.report.skills.crystallizedCount >= 1);
@@ -556,6 +556,52 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       };
       assert.equal(herdReuse.ok, true);
       assert.equal(herdReuse.session.matchedSkillSlug, hCrysData.skill.slug);
+
+      // V2.6 Reversible Skill Archive API & MCP Taint-Guarded Skill Governance
+      const archRes = await fetch(`${base}/api/skills/${hCrysData.skill.slug}/archive`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ archived: true }),
+      });
+      const archData = (await archRes.json()) as { ok: boolean; skill: { archived: boolean } };
+      assert.equal(archData.ok, true);
+      assert.equal(archData.skill.archived, true);
+
+      const matchAfterArchRes = await fetch(
+        `${base}/api/skills/match?q=${encodeURIComponent("修复登录 401 并提交 PR")}&domain=work`
+      );
+      const matchAfterArch = (await matchAfterArchRes.json()) as { ok: boolean; match: unknown };
+      assert.equal(matchAfterArch.ok, true);
+      assert.equal(matchAfterArch.match, null, "Archived skill must be excluded from auto-match");
+
+      const restoreRes = await fetch(`${base}/api/skills/${hCrysData.skill.slug}/archive`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ archived: false }),
+      });
+      const restoreData = (await restoreRes.json()) as { ok: boolean; skill: { archived: boolean } };
+      assert.equal(restoreData.ok, true);
+      assert.equal(restoreData.skill.archived, false);
+
+      const mcpTaintedRes = await fetch(`${base}/api/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: "v26_taint",
+          method: "tools/call",
+          params: {
+            name: "jarvis_crystallize_herder_session",
+            arguments: { sessionId: herdCreate.session.id },
+            taintedExternalInput: true,
+          },
+        }),
+      });
+      const mcpTainted = (await mcpTaintedRes.json()) as {
+        result: { isError: boolean; structuredContent: { blockedReason: string } };
+      };
+      assert.equal(mcpTainted.result.isError, true);
+      assert.ok(mcpTainted.result.structuredContent.blockedReason.includes("taint_guard_blocked"));
 
       const weeklyAfterRes = await fetch(`${base}/api/weekly`);
       const weeklyAfter = (await weeklyAfterRes.json()) as {
@@ -909,10 +955,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 46 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 48 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 46);
+    assert.equal(report.total, 48);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 46);
+    assert.equal(report.passed, 48);
   });
 });

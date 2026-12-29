@@ -87,6 +87,9 @@ export class SkillCrystallizer {
       sourceJobId: job.id,
       stepsSummary,
       reuseCount: existing ? existing.reuseCount : 0,
+      successCount: existing ? (existing.successCount ?? 0) : 0,
+      failureCount: existing ? (existing.failureCount ?? 0) : 0,
+      archived: existing ? Boolean(existing.archived) : false,
       markdownPath,
       createdAt: existing ? existing.createdAt : now,
     };
@@ -176,6 +179,9 @@ export class SkillCrystallizer {
       sourceJobId: session.id,
       stepsSummary,
       reuseCount: existing ? existing.reuseCount : 0,
+      successCount: existing ? (existing.successCount ?? 0) : 0,
+      failureCount: existing ? (existing.failureCount ?? 0) : 0,
+      archived: existing ? Boolean(existing.archived) : false,
       markdownPath,
       createdAt: existing ? existing.createdAt : now,
     };

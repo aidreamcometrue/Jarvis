@@ -516,13 +516,26 @@ function renderBalance() {
           <div class="card">
             <div class="card-header">
               <strong>${escapeHtml(s.title)}</strong>
-              <span class="badge notify">${escapeHtml(s.domain)}</span>
+              <span class="badge ${s.archived ? "suppress_silent" : "notify"}">${s.archived ? "已归档" : escapeHtml(s.domain)}</span>
             </div>
-            <div class="muted mono">${escapeHtml(s.slug)}.md · ${s.stepsSummary.length} 步 · 复用 ${s.reuseCount} 次 · 来源 ${escapeHtml(s.sourceJobId)}</div>
+            <div class="muted mono">${escapeHtml(s.slug)}.md · ${s.stepsSummary.length} 步 · 复用 ${s.reuseCount} 次 · 成功 ${s.successCount || 0} / 驳回 ${s.failureCount || 0} · 来源 ${escapeHtml(s.sourceJobId)}</div>
+            <div style="margin-top:6px;">
+              <button class="ghost-btn" data-skill-archive="${escapeHtml(s.id)}" data-next-archived="${s.archived ? "0" : "1"}">${s.archived ? "恢复启用" : "归档停用"}</button>
+            </div>
           </div>
         `
         )
         .join("");
+
+      skillList.querySelectorAll("[data-skill-archive]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await api(`/api/skills/${btn.dataset.skillArchive}/archive`, {
+            method: "POST",
+            body: JSON.stringify({ archived: btn.dataset.nextArchived === "1" }),
+          });
+          await refreshState();
+        });
+      });
     }
   }
 }
@@ -1064,7 +1077,7 @@ $("#runSweepBtn")?.addEventListener("click", async () => {
 
 $("#exportReportBtn")?.addEventListener("click", async () => {
   const box = $("#healthReportBox");
-  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 46 项 Conformance 核验...</div>`;
+  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 48 项 Conformance 核验...</div>`;
   const data = await api("/api/report?conformance=1&save=1");
   if (!data.ok || !box) return;
   const r = data.report;

@@ -209,7 +209,7 @@ export class JarvisStore {
         updated_at TEXT NOT NULL
       );
 
-      -- Hermes-inspired crystallized procedural skills from verified trajectories (V0.8)
+      -- Hermes-inspired crystallized procedural skills from verified trajectories (V0.8 + V2.6 quality)
       CREATE TABLE IF NOT EXISTS crystallized_skills (
         id TEXT PRIMARY KEY,
         slug TEXT NOT NULL UNIQUE,
@@ -218,6 +218,9 @@ export class JarvisStore {
         source_job_id TEXT NOT NULL,
         steps_json TEXT NOT NULL,
         reuse_count INTEGER NOT NULL DEFAULT 0,
+        success_count INTEGER NOT NULL DEFAULT 0,
+        failure_count INTEGER NOT NULL DEFAULT 0,
+        archived INTEGER NOT NULL DEFAULT 0,
         markdown_path TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
@@ -317,6 +320,28 @@ export class JarvisStore {
     }
     if (!herdCols.includes("matched_skill_slug")) {
       this.db.exec(`ALTER TABLE herder_sessions ADD COLUMN matched_skill_slug TEXT`);
+    }
+
+    // Backwards-compatible migration for existing V0.8-V2.5 crystallized_skills tables
+    const skillCols = (
+      this.db.prepare(`PRAGMA table_info(crystallized_skills)`).all() as Array<
+        Record<string, unknown>
+      >
+    ).map((c) => String(c.name));
+    if (!skillCols.includes("success_count")) {
+      this.db.exec(
+        `ALTER TABLE crystallized_skills ADD COLUMN success_count INTEGER NOT NULL DEFAULT 0`
+      );
+    }
+    if (!skillCols.includes("failure_count")) {
+      this.db.exec(
+        `ALTER TABLE crystallized_skills ADD COLUMN failure_count INTEGER NOT NULL DEFAULT 0`
+      );
+    }
+    if (!skillCols.includes("archived")) {
+      this.db.exec(
+        `ALTER TABLE crystallized_skills ADD COLUMN archived INTEGER NOT NULL DEFAULT 0`
+      );
     }
   }
 
@@ -1208,8 +1233,9 @@ export class JarvisStore {
     this.db
       .prepare(
         `INSERT OR REPLACE INTO crystallized_skills
-         (id, slug, title, domain, source_job_id, steps_json, reuse_count, markdown_path, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (id, slug, title, domain, source_job_id, steps_json, reuse_count,
+          success_count, failure_count, archived, markdown_path, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         skill.id,
@@ -1219,13 +1245,16 @@ export class JarvisStore {
         skill.sourceJobId,
         JSON.stringify(skill.stepsSummary),
         skill.reuseCount,
+        skill.successCount ?? 0,
+        skill.failureCount ?? 0,
+        skill.archived ? 1 : 0,
         skill.markdownPath,
         skill.createdAt
       );
   }
 
   public incrementSkillReuseCount(skillId: string): CrystallizedSkill | null {
-    const target = this.listCrystallizedSkills(100).find((s) => s.id === skillId);
+    const target = this.listCrystallizedSkills(100, true).find((s) => s.id === skillId);
     if (!target) return null;
     this.db
       .prepare(`UPDATE crystallized_skills SET reuse_count = reuse_count + 1 WHERE id = ?`)
@@ -1236,10 +1265,58 @@ export class JarvisStore {
     };
   }
 
-  public listCrystallizedSkills(limit = 30): CrystallizedSkill[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM crystallized_skills ORDER BY created_at DESC LIMIT ?`)
-      .all(limit) as Array<Record<string, unknown>>;
+  public recordSkillOutcome(
+    skillId: string,
+    outcome: "verified_success" | "rejected_or_failed"
+  ): CrystallizedSkill | null {
+    const target = this.listCrystallizedSkills(100, true).find(
+      (s) => s.id === skillId || s.id.startsWith(skillId) || s.slug === skillId
+    );
+    if (!target) return null;
+    if (outcome === "verified_success") {
+      this.db
+        .prepare(`UPDATE crystallized_skills SET success_count = success_count + 1 WHERE id = ?`)
+        .run(target.id);
+      return {
+        ...target,
+        successCount: (target.successCount ?? 0) + 1,
+      };
+    }
+    this.db
+      .prepare(`UPDATE crystallized_skills SET failure_count = failure_count + 1 WHERE id = ?`)
+      .run(target.id);
+    return {
+      ...target,
+      failureCount: (target.failureCount ?? 0) + 1,
+    };
+  }
+
+  public setSkillArchived(idOrPrefix: string, archived: boolean): CrystallizedSkill | null {
+    const target = this.listCrystallizedSkills(100, true).find(
+      (s) => s.id === idOrPrefix || s.id.startsWith(idOrPrefix) || s.slug === idOrPrefix
+    );
+    if (!target) return null;
+    this.db
+      .prepare(`UPDATE crystallized_skills SET archived = ? WHERE id = ?`)
+      .run(archived ? 1 : 0, target.id);
+    return {
+      ...target,
+      archived,
+    };
+  }
+
+  public listCrystallizedSkills(limit = 30, includeArchived = true): CrystallizedSkill[] {
+    const rows = (
+      includeArchived
+        ? this.db
+            .prepare(`SELECT * FROM crystallized_skills ORDER BY created_at DESC LIMIT ?`)
+            .all(limit)
+        : this.db
+            .prepare(
+              `SELECT * FROM crystallized_skills WHERE archived = 0 ORDER BY created_at DESC LIMIT ?`
+            )
+            .all(limit)
+    ) as Array<Record<string, unknown>>;
 
     return rows.map((r) => ({
       id: String(r.id),
@@ -1249,6 +1326,9 @@ export class JarvisStore {
       sourceJobId: String(r.source_job_id),
       stepsSummary: JSON.parse(String(r.steps_json)),
       reuseCount: Number(r.reuse_count),
+      successCount: Number(r.success_count ?? 0),
+      failureCount: Number(r.failure_count ?? 0),
+      archived: Boolean(r.archived),
       markdownPath: String(r.markdown_path),
       createdAt: String(r.created_at),
     }));

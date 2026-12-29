@@ -339,6 +339,42 @@ export class McpToolRegistry {
         },
       },
       {
+        name: "jarvis_crystallize_herder_session",
+        description:
+          "Crystallize a verified Herder session into a reusable Markdown Skill under Fail-Closed Anti-Pollution and Taint-Tracking guards.",
+        riskLevel: "local_write",
+        inputSchema: {
+          type: "object",
+          properties: {
+            sessionId: {
+              type: "string",
+              description: "Completed & verified Herder session ID or prefix (e.g. hs_...)",
+            },
+          },
+          required: ["sessionId"],
+        },
+      },
+      {
+        name: "jarvis_archive_skill",
+        description:
+          "Reversibly archive or restore a crystallized Skill to exclude low-quality or obsolete skills from auto-matching (taint-guarded).",
+        riskLevel: "local_write",
+        inputSchema: {
+          type: "object",
+          properties: {
+            skillId: {
+              type: "string",
+              description: "Skill ID, ID prefix, or slug",
+            },
+            archived: {
+              type: "boolean",
+              description: "True to archive/mute skill (default), false to restore",
+            },
+          },
+          required: ["skillId"],
+        },
+      },
+      {
         name: "jarvis_send_external_message",
         description:
           "High-risk external side-effect tool (email/message/payment). Always Fail-Closed under taint or missing approval.",
@@ -538,6 +574,66 @@ export class McpToolRegistry {
       case "jarvis_write_diary": {
         const dateStr = typeof args.date === "string" ? args.date : undefined;
         data = this.orchestrator.getMemoryEngine().writeDailyDiary(dateStr);
+        break;
+      }
+      case "jarvis_crystallize_herder_session": {
+        if (req.taintedExternalInput) {
+          return {
+            ok: false,
+            tool: def.name,
+            riskLevel: def.riskLevel,
+            blockedReason:
+              "taint_guard_blocked: untrusted external input cannot crystallize skills.",
+            latencyMs: Number((performance.now() - start).toFixed(3)),
+          };
+        }
+        const sessionId = String(args.sessionId || "").trim();
+        if (!sessionId) {
+          return {
+            ok: false,
+            tool: def.name,
+            riskLevel: def.riskLevel,
+            blockedReason: "sessionId is required",
+            latencyMs: Number((performance.now() - start).toFixed(3)),
+          };
+        }
+        try {
+          data = this.orchestrator.getSkillCrystallizer().crystallizeFromHerderSession(sessionId);
+        } catch (err) {
+          return {
+            ok: false,
+            tool: def.name,
+            riskLevel: def.riskLevel,
+            blockedReason: err instanceof Error ? err.message : String(err),
+            latencyMs: Number((performance.now() - start).toFixed(3)),
+          };
+        }
+        break;
+      }
+      case "jarvis_archive_skill": {
+        if (req.taintedExternalInput) {
+          return {
+            ok: false,
+            tool: def.name,
+            riskLevel: def.riskLevel,
+            blockedReason:
+              "taint_guard_blocked: untrusted external input cannot modify skill archive state.",
+            latencyMs: Number((performance.now() - start).toFixed(3)),
+          };
+        }
+        const skillId = String(args.skillId || "").trim();
+        const archived = args.archived === undefined ? true : Boolean(args.archived);
+        const updated = skillId ? this.store.setSkillArchived(skillId, archived) : null;
+        if (!updated) {
+          return {
+            ok: false,
+            tool: def.name,
+            riskLevel: def.riskLevel,
+            blockedReason: `Skill not found: ${skillId}`,
+            latencyMs: Number((performance.now() - start).toFixed(3)),
+          };
+        }
+        data = updated;
         break;
       }
       case "jarvis_send_external_message": {

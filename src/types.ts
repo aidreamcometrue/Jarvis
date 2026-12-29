@@ -349,6 +349,9 @@ export interface CrystallizedSkill {
   sourceJobId: string;
   stepsSummary: string[];
   reuseCount: number;
+  successCount?: number;
+  failureCount?: number;
+  archived?: boolean;
   markdownPath: string;
   createdAt: string;
 }

@@ -58,13 +58,13 @@ npm start
 npm run bench
 npm run sweep
 
-# 3. 运行 46 项 Runtime Conformance 铁律、一键环境体检与全量测试
+# 3. 运行 48 项 Runtime Conformance 铁律、一键环境体检与全量测试
 npm run audit
 npm run doctor
 npm run conformance
 npm test
 
-# 4. 一键导出 V2.5 系统健康报告、历史基线回归对比与脱敏 SHA-256 备份 / 恢复
+# 4. 一键导出 V2.6 系统健康报告、历史基线回归对比与脱敏 SHA-256 备份 / 恢复
 npm run report
 npm run diff
 npm run backup

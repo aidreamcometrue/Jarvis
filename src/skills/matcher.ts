@@ -86,10 +86,12 @@ export class SkillMatcher {
     const queryTokens = extractBilingualTokens(input.query);
     if (queryTokens.size === 0) return null;
 
-    const skills = this.store.listCrystallizedSkills(100);
+    const skills = this.store.listCrystallizedSkills(100, false);
     let best: SkillMatchResult | null = null;
 
     for (const skill of skills) {
+      // Skip reversibly archived / muted skills
+      if (skill.archived) continue;
       // Strict domain isolation (work skill never leaks into life job and vice versa)
       if (skill.domain !== input.domain) continue;
       // Never reuse broken or missing skill files on disk
@@ -109,7 +111,16 @@ export class SkillMatcher {
 
       const dice = (2 * matched.length) / (queryTokens.size + skillTokens.size);
       const overlap = matched.length / Math.min(queryTokens.size, skillTokens.size);
-      const score = Number((0.6 * dice + 0.4 * overlap).toFixed(4));
+      const lexicalScore = 0.6 * dice + 0.4 * overlap;
+
+      // Reliability-weighted adjustment (V2.6): reward verified successes, demote rejected/failed skills
+      const successes = skill.successCount ?? 0;
+      const failures = skill.failureCount ?? 0;
+      const reliabilityBonus = Math.min(0.12, successes * 0.04);
+      const reliabilityPenalty = Math.min(0.45, failures * 0.18);
+      const score = Number(
+        Math.max(0, Math.min(1, lexicalScore + reliabilityBonus - reliabilityPenalty)).toFixed(4)
+      );
 
       // Guard against single noisy overlap when both texts are long
       const minRequiredMatches = Math.min(queryTokens.size, skillTokens.size) >= 4 ? 2 : 1;
@@ -118,11 +129,13 @@ export class SkillMatcher {
       }
 
       if (!best || score > best.score) {
+        const qualityTag =
+          successes > 0 || failures > 0 ? `, ok=${successes}/fail=${failures}` : "";
         best = {
           skill,
           score,
           matchedTokens: matched.slice(0, 8),
-          reason: `命中同域(${skill.domain})已验收入库 Skill「${skill.title}」(${skill.slug}, score=${score})`,
+          reason: `命中同域(${skill.domain})已验收入库 Skill「${skill.title}」(${skill.slug}, score=${score}${qualityTag})`,
         };
       }
     }

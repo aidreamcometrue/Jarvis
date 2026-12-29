@@ -1447,6 +1447,94 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       detail: `verified=${weeklyWithHerder.herderSummary.verifiedTasksCount}, tasksPerInt=${weeklyWithHerder.herderSummary.tasksPerIntervention}, agree=${weeklyWithHerder.herderSummary.suggestionAgreementRate}`,
     });
 
+    // C47: Skill Quality Feedback, Reliability-Weighted Demotion & Reversible Soft-Archive
+    // Rejecting workHerdDispatch (which reused hSkill1) auto-records failureCount=1 on hSkill1
+    herder.resolveApprovalAndAdvance(workHerdDispatch.approval.id, "deny");
+    const hSkill1AfterFail = store.listCrystallizedSkills(100, true).find((s) => s.id === hSkill1.id);
+    // Create a competing verified skill in same domain and record a verified reuse success
+    const compSeed = herder.dispatchSession({
+      agentKind: "codex",
+      title: "修复登录 401 并提交 PR 稳定版",
+      domain: "work",
+      requestedCommand: "npm test",
+      reuseSkill: false,
+    });
+    herder.resolveApprovalAndAdvance(compSeed.approval.id, "allow");
+    const hSkillStable = orch
+      .getSkillCrystallizer()
+      .crystallizeFromHerderSession(compSeed.session.id);
+    store.recordSkillOutcome(hSkillStable.id, "verified_success");
+    const rankedMatch = orch
+      .getJobRunner()
+      .getSkillMatcher()
+      .match({ query: "修复登录 401 并提交 PR", domain: "work" });
+    // Archiving hSkillStable immediately excludes it; archiving both yields null; restoring brings it back
+    store.setSkillArchived(hSkillStable.id, true);
+    store.setSkillArchived(hSkill1.id, true);
+    const matchWhenArchived = orch
+      .getJobRunner()
+      .getSkillMatcher()
+      .match({ query: "修复登录 401 并提交 PR", domain: "work" });
+    store.setSkillArchived(hSkillStable.id, false);
+    const matchAfterRestore = orch
+      .getJobRunner()
+      .getSkillMatcher()
+      .match({ query: "修复登录 401 并提交 PR", domain: "work" });
+    store.setSkillArchived(hSkill1.id, false);
+    const c47Pass =
+      (hSkill1AfterFail?.failureCount ?? 0) >= 1 &&
+      rankedMatch?.skill.id === hSkillStable.id &&
+      matchWhenArchived === null &&
+      matchAfterRestore?.skill.id === hSkillStable.id;
+    checks.push({
+      id: "C47",
+      name: "Skill Quality Feedback, Reliability Ranking & Reversible Soft-Archive",
+      pass: c47Pass,
+      detail: `failCount=${hSkill1AfterFail?.failureCount ?? 0}, winner=${rankedMatch?.skill.slug ?? "none"}, archivedBlocked=${matchWhenArchived === null}, restored=${matchAfterRestore?.skill.id === hSkillStable.id}`,
+    });
+
+    // C48: MCP Skill Governance Tools (jarvis_crystallize_herder_session & jarvis_archive_skill) + Taint Guard
+    const mcpCrysTainted = mcp.callTool({
+      name: "jarvis_crystallize_herder_session",
+      arguments: { sessionId: dispatched.session.id },
+      taintedExternalInput: true,
+    });
+    const mcpCrysUnverified = mcp.callTool({
+      name: "jarvis_crystallize_herder_session",
+      arguments: { sessionId: pendingHerd.session.id },
+    });
+    const mcpCrysOk = mcp.callTool({
+      name: "jarvis_crystallize_herder_session",
+      arguments: { sessionId: dispatched.session.id },
+    });
+    const mcpArchTainted = mcp.callTool({
+      name: "jarvis_archive_skill",
+      arguments: { skillId: hSkill1.id, archived: true },
+      taintedExternalInput: true,
+    });
+    const mcpArchOk = mcp.callTool({
+      name: "jarvis_archive_skill",
+      arguments: { skillId: hSkill1.id, archived: true },
+    });
+    const mcpArchData = mcpArchOk.data as { archived?: boolean } | undefined;
+    const c48Pass =
+      mcp.listTools().length >= 26 &&
+      !mcpCrysTainted.ok &&
+      Boolean(mcpCrysTainted.blockedReason?.includes("taint_guard_blocked")) &&
+      !mcpCrysUnverified.ok &&
+      Boolean(mcpCrysUnverified.blockedReason?.includes("Anti-pollution gate rejected")) &&
+      mcpCrysOk.ok &&
+      !mcpArchTainted.ok &&
+      Boolean(mcpArchTainted.blockedReason?.includes("taint_guard_blocked")) &&
+      mcpArchOk.ok &&
+      mcpArchData?.archived === true;
+    checks.push({
+      id: "C48",
+      name: "MCP Skill Governance Tools & Taint/Anti-Pollution Guards",
+      pass: c48Pass,
+      detail: `tools=${mcp.listTools().length}, crysTaintBlocked=${!mcpCrysTainted.ok}, unverifiedBlocked=${!mcpCrysUnverified.ok}, archOk=${mcpArchOk.ok && mcpArchData?.archived === true}`,
+    });
+
     store.close();
   } finally {
     rmSync(tmp, { recursive: true, force: true });

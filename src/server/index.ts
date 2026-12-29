@@ -530,6 +530,35 @@ export function createJarvisServer(config: JarvisConfig, store?: JarvisStore): {
         }
       }
 
+      if (method === "POST" && pathname.startsWith("/api/skills/") && pathname.endsWith("/archive")) {
+        const skillId = pathname.slice("/api/skills/".length, -"/archive".length);
+        const body = await readBody(req);
+        const archived = body.archived === undefined ? true : Boolean(body.archived);
+        const skill = activeStore.setSkillArchived(skillId, archived);
+        return sendJson(res, skill ? 200 : 404, {
+          ok: Boolean(skill),
+          skill,
+          ...(skill ? {} : { error: `Skill not found: ${skillId}` }),
+        });
+      }
+
+      if (
+        method === "POST" &&
+        pathname.startsWith("/api/skills/") &&
+        pathname.endsWith("/feedback")
+      ) {
+        const skillId = pathname.slice("/api/skills/".length, -"/feedback".length);
+        const body = await readBody(req);
+        const outcome =
+          body.outcome === "rejected_or_failed" ? "rejected_or_failed" : "verified_success";
+        const skill = activeStore.recordSkillOutcome(skillId, outcome);
+        return sendJson(res, skill ? 200 : 404, {
+          ok: Boolean(skill),
+          skill,
+          ...(skill ? {} : { error: `Skill not found: ${skillId}` }),
+        });
+      }
+
       if (method === "POST" && pathname.startsWith("/api/concerns/") && pathname.endsWith("/close")) {
         const concernId = pathname.slice("/api/concerns/".length, -"/close".length);
         const body = await readBody(req);

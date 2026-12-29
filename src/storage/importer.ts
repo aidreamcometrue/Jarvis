@@ -140,6 +140,9 @@ export function importPortableBackupBundle(
       sourceJobId: s.sourceJobId,
       stepsSummary: s.stepsSummary,
       reuseCount: Math.max(prev ? prev.reuseCount : 0, Number(s.reuseCount || 0)),
+      successCount: Math.max(prev ? (prev.successCount ?? 0) : 0, Number(s.successCount ?? 0)),
+      failureCount: Math.max(prev ? (prev.failureCount ?? 0) : 0, Number(s.failureCount ?? 0)),
+      archived: Boolean(s.archived ?? prev?.archived ?? false),
       markdownPath: localMdPath,
       createdAt: prev ? prev.createdAt : s.createdAt,
     });
