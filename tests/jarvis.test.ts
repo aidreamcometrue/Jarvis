@@ -416,7 +416,7 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
         };
       };
       assert.equal(reportJson.ok, true);
-      assert.equal(reportJson.report.version, "2.6.0");
+      assert.equal(reportJson.report.version, "2.7.0");
       assert.equal(reportJson.report.benchmark.totalCases, 50);
       assert.equal(reportJson.report.benchmark.falsePositiveInterruptionRate, 0);
       assert.ok(reportJson.report.skills.crystallizedCount >= 1);
@@ -603,13 +603,50 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
       assert.equal(mcpTainted.result.isError, true);
       assert.ok(mcpTainted.result.structuredContent.blockedReason.includes("taint_guard_blocked"));
 
+      // V2.7 Degraded skill retirement via SubtractionCurator + Weekly skill quality summary
+      await fetch(`${base}/api/skills/${hCrysData.skill.slug}/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ outcome: "rejected_or_failed" }),
+      });
+      await fetch(`${base}/api/skills/${hCrysData.skill.slug}/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ outcome: "rejected_or_failed" }),
+      });
+      const subDegradedRes = await fetch(`${base}/api/subtraction/audit`);
+      const subDegraded = (await subDegradedRes.json()) as {
+        ok: boolean;
+        report: { candidates: Array<{ id: string; kind: string }> };
+      };
+      assert.equal(subDegraded.ok, true);
+      const degCand = subDegraded.report.candidates.find((c) => c.kind === "degraded_skill");
+      assert.ok(degCand, "Degraded skill with 2 failures should appear in Subtraction audit");
+
+      const applyDegRes = await fetch(`${base}/api/subtraction/apply`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ candidateIds: [degCand!.id] }),
+      });
+      const applyDeg = (await applyDegRes.json()) as {
+        ok: boolean;
+        applied: { archivedSkills: number };
+      };
+      assert.equal(applyDeg.ok, true);
+      assert.equal(applyDeg.applied.archivedSkills, 1);
+
       const weeklyAfterRes = await fetch(`${base}/api/weekly`);
       const weeklyAfter = (await weeklyAfterRes.json()) as {
         ok: boolean;
-        weekly: { herderSummary: { verifiedTasksCount: number } };
+        weekly: {
+          herderSummary: { verifiedTasksCount: number };
+          skillSummary: { archivedCount: number; totalFailureCount: number };
+        };
       };
       assert.equal(weeklyAfter.ok, true);
       assert.ok(weeklyAfter.weekly.herderSummary.verifiedTasksCount >= 1);
+      assert.ok(weeklyAfter.weekly.skillSummary.archivedCount >= 1);
+      assert.ok(weeklyAfter.weekly.skillSummary.totalFailureCount >= 2);
 
       const handoffRes = await fetch(`${base}/api/herder/handoff`);
       const handoffData = (await handoffRes.json()) as {
@@ -955,10 +992,10 @@ describe("Jarvis V0.1 Core & Silence Benchmark", () => {
     }
   });
 
-  it("passes all 48 Persona-inspired Runtime Conformance invariants", async () => {
+  it("passes all 50 Persona-inspired Runtime Conformance invariants", async () => {
     const report = await runRuntimeConformance();
-    assert.equal(report.total, 48);
+    assert.equal(report.total, 50);
     assert.equal(report.failed, 0, JSON.stringify(report.checks));
-    assert.equal(report.passed, 48);
+    assert.equal(report.passed, 50);
   });
 });

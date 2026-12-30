@@ -276,6 +276,15 @@ export interface WeeklyReviewReport {
     suggestionAgreementRate: number | null;
     activeRulesCount: number;
   };
+  skillSummary: {
+    totalCount: number;
+    activeCount: number;
+    archivedCount: number;
+    totalReuseCount: number;
+    totalSuccessCount: number;
+    totalFailureCount: number;
+    degradedActiveCount: number;
+  };
   headline: string;
   viewCard: JarvisViewCard;
   markdown: string;
@@ -326,7 +335,7 @@ export interface BackgroundJob {
 
 export interface SubtractionCandidate {
   id: string;
-  kind: "stale_fact" | "zombie_commitment" | "noisy_category";
+  kind: "stale_fact" | "zombie_commitment" | "noisy_category" | "degraded_skill";
   targetId: string;
   label: string;
   reason: string;
@@ -487,7 +496,11 @@ export interface SystemHealthReport {
   };
   skills: {
     crystallizedCount: number;
+    activeCount: number;
+    archivedCount: number;
     totalReuseCount: number;
+    totalSuccessCount: number;
+    totalFailureCount: number;
     verifiedJobCount: number;
   };
   snapshotPath: string | null;

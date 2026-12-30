@@ -410,6 +410,11 @@ function renderBalance() {
                  : ""
              }
              ${
+               state.weekly.skillSummary && state.weekly.skillSummary.totalCount > 0
+                 ? `<div class="muted mono" style="margin-top:4px;">Skill 质量：活跃 ${state.weekly.skillSummary.activeCount} / 归档 ${state.weekly.skillSummary.archivedCount} · 成功 ${state.weekly.skillSummary.totalSuccessCount} / 驳回 ${state.weekly.skillSummary.totalFailureCount}</div>`
+                 : ""
+             }
+             ${
                state.weekly.cumulativeFatigueAlert?.active
                  ? `<div class="muted" style="margin-top:6px;color:var(--warn);">⚠️ ${escapeHtml(state.weekly.cumulativeFatigueAlert.recommendation)}</div>`
                  : ""
@@ -1077,7 +1082,7 @@ $("#runSweepBtn")?.addEventListener("click", async () => {
 
 $("#exportReportBtn")?.addEventListener("click", async () => {
   const box = $("#healthReportBox");
-  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 48 项 Conformance 核验...</div>`;
+  if (box) box.innerHTML = `<div class="card muted">正在运行 50 场景 Benchmark 与 50 项 Conformance 核验...</div>`;
   const data = await api("/api/report?conformance=1&save=1");
   if (!data.ok || !box) return;
   const r = data.report;

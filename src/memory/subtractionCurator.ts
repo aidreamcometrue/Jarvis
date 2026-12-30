@@ -89,6 +89,23 @@ export class SubtractionCurator {
       }
     }
 
+    // 4. Audit degraded active procedural skills (V2.7: failureCount >= 2 && failureCount > successCount)
+    const activeSkills = this.store.listCrystallizedSkills(100, false);
+    for (const skill of activeSkills) {
+      const successes = skill.successCount ?? 0;
+      const failures = skill.failureCount ?? 0;
+      if (failures >= 2 && failures > successes) {
+        candidates.push({
+          id: `sub_skill_${skill.id}`,
+          kind: "degraded_skill",
+          targetId: skill.id,
+          label: `退化 Skill：[${skill.domain}] ${skill.title} (${skill.slug})`,
+          reason: `复用驳回 ${failures} 次（仅成功 ${successes} 次），建议可逆软归档停止自动注入`,
+          reversibleAction: "标记 archived=1 暂停自动匹配（保留磁盘 .md 随时可一键恢复）",
+        });
+      }
+    }
+
     const fallback =
       candidates.length === 0
         ? `🧹 减法体检通过：当前记忆、待办与通知规则都很清爽（已保护 ${protectedBoundariesCount} 条红线边界）。`
@@ -134,7 +151,12 @@ export class SubtractionCurator {
   public applyProposal(
     candidateIds?: string[],
     nowMs = Date.now()
-  ): { archivedFacts: number; deferredCommitments: number; confirmedMutedCategories: number } {
+  ): {
+    archivedFacts: number;
+    deferredCommitments: number;
+    confirmedMutedCategories: number;
+    archivedSkills: number;
+  } {
     const report = this.audit(nowMs);
     const idSet = candidateIds && candidateIds.length > 0 ? new Set(candidateIds) : null;
     const selected = idSet
@@ -144,6 +166,7 @@ export class SubtractionCurator {
     let archivedFacts = 0;
     let deferredCommitments = 0;
     let confirmedMutedCategories = 0;
+    let archivedSkills = 0;
 
     for (const item of selected) {
       if (item.kind === "stale_fact") {
@@ -158,9 +181,13 @@ export class SubtractionCurator {
         if (this.store.lockCategoryPermanentMute(item.targetId as ProactiveCategory)) {
           confirmedMutedCategories += 1;
         }
+      } else if (item.kind === "degraded_skill") {
+        if (this.store.setSkillArchived(item.targetId, true)) {
+          archivedSkills += 1;
+        }
       }
     }
 
-    return { archivedFacts, deferredCommitments, confirmedMutedCategories };
+    return { archivedFacts, deferredCommitments, confirmedMutedCategories, archivedSkills };
   }
 }

@@ -1535,6 +1535,64 @@ export async function runRuntimeConformance(): Promise<ConformanceReport> {
       detail: `tools=${mcp.listTools().length}, crysTaintBlocked=${!mcpCrysTainted.ok}, unverifiedBlocked=${!mcpCrysUnverified.ok}, archOk=${mcpArchOk.ok && mcpArchData?.archived === true}`,
     });
 
+    // C49: SubtractionCurator Degraded Skill Audit & Reversible Retirement (V2.7)
+    store.setSkillArchived(hSkill1.id, false);
+    store.recordSkillOutcome(hSkill1.id, "rejected_or_failed");
+    const subSkillAuditBefore = orch.getSubtractionCurator().audit();
+    const flaggedDegraded = subSkillAuditBefore.candidates.some(
+      (c) => c.kind === "degraded_skill" && c.targetId === hSkill1.id
+    );
+    const healthyUntouched = !subSkillAuditBefore.candidates.some(
+      (c) => c.kind === "degraded_skill" && c.targetId === hSkillStable.id
+    );
+    const appliedDegraded = orch
+      .getSubtractionCurator()
+      .applyProposal([`sub_skill_${hSkill1.id}`]);
+    const subSkillAuditAfter = orch.getSubtractionCurator().audit();
+    const retiredRow = store.listCrystallizedSkills(100, true).find((s) => s.id === hSkill1.id);
+    const c49Pass =
+      flaggedDegraded &&
+      healthyUntouched &&
+      appliedDegraded.archivedSkills === 1 &&
+      Boolean(retiredRow?.archived) &&
+      !subSkillAuditAfter.candidates.some(
+        (c) => c.kind === "degraded_skill" && c.targetId === hSkill1.id
+      );
+    checks.push({
+      id: "C49",
+      name: "SubtractionCurator Degraded Skill Audit & Reversible Retirement",
+      pass: c49Pass,
+      detail: `flagged=${flaggedDegraded}, healthySafe=${healthyUntouched}, archivedSkills=${appliedDegraded.archivedSkills}, retired=${Boolean(retiredRow?.archived)}`,
+    });
+
+    // C50: 50-Invariant Holistic Milestone Gate (Weekly & Health Skill Quality Telemetry + 50/0% FPIR)
+    const weekly50 = buildWeeklyReview(store);
+    const health50 = buildSystemHealthReport(store, orch, {
+      conformance: null,
+      writeMarkdownSnapshot: false,
+    });
+    const c50Pass =
+      weekly50.skillSummary.totalCount >= 2 &&
+      weekly50.skillSummary.activeCount >= 1 &&
+      weekly50.skillSummary.archivedCount >= 1 &&
+      weekly50.skillSummary.totalSuccessCount >= 1 &&
+      weekly50.skillSummary.totalFailureCount >= 2 &&
+      weekly50.skillSummary.degradedActiveCount === 0 &&
+      weekly50.markdown.includes("Skill 复利与质量") &&
+      health50.version === "2.7.0" &&
+      health50.skills.activeCount >= 1 &&
+      health50.skills.archivedCount >= 1 &&
+      health50.skills.totalSuccessCount >= 1 &&
+      health50.skills.totalFailureCount >= 2 &&
+      health50.benchmark.totalCases === 50 &&
+      health50.benchmark.falsePositiveInterruptionRate === 0;
+    checks.push({
+      id: "C50",
+      name: "50-Invariant Milestone Gate (Weekly & Health Skill Quality Telemetry)",
+      pass: c50Pass,
+      detail: `v=${health50.version}, skills=${weekly50.skillSummary.activeCount}act/${weekly50.skillSummary.archivedCount}arch, ok=${weekly50.skillSummary.totalSuccessCount}/fail=${weekly50.skillSummary.totalFailureCount}, bench=50/0%FPIR`,
+    });
+
     store.close();
   } finally {
     rmSync(tmp, { recursive: true, force: true });

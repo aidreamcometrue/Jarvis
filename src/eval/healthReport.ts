@@ -8,7 +8,7 @@ import { JarvisStore } from "../storage/db.ts";
 import type { JarvisViewCard, SystemHealthReport } from "../types.ts";
 import { runSilenceBenchmark } from "./benchmark.ts";
 
-export const JARVIS_VERSION = "2.6.0";
+export const JARVIS_VERSION = "2.7.0";
 
 function formatLocalDate(d: Date): string {
   const yyyy = d.getFullYear();
@@ -45,10 +45,14 @@ export function buildSystemHealthReport(
   const balanceSnap = orchestrator.getBalanceEngine().computeBalanceSnapshot();
   const weekly = buildWeeklyReview(store);
   const subtraction = orchestrator.getSubtractionCurator().audit();
-  const skills = store.listCrystallizedSkills(100);
+  const skills = store.listCrystallizedSkills(100, true);
   const jobs = store.listBackgroundJobs(100);
   const verifiedJobCount = jobs.filter((j) => j.status === "completed_verified").length;
+  const archivedCount = skills.filter((s) => Boolean(s.archived)).length;
+  const activeCount = skills.length - archivedCount;
   const totalReuseCount = skills.reduce((acc, s) => acc + s.reuseCount, 0);
+  const totalSuccessCount = skills.reduce((acc, s) => acc + (s.successCount ?? 0), 0);
+  const totalFailureCount = skills.reduce((acc, s) => acc + (s.failureCount ?? 0), 0);
   const dailyTokensUsed = store.getDailyTokenTotal();
   const dailyTokenBudget = options?.dailyTokenBudget ?? 50_000;
   const conformance = options?.conformance ?? null;
@@ -83,7 +87,7 @@ export function buildSystemHealthReport(
     "## 4. Subtraction Hygiene & Skill Compounding",
     `- **Pending Bloat Items**: ${subtraction.totalBloatItems} (Protected Boundaries: ${subtraction.protectedBoundariesCount})`,
     `- **Verified Background Jobs**: ${verifiedJobCount}`,
-    `- **Crystallized Skills**: ${skills.length} (Total Verified Reuses: ${totalReuseCount})`,
+    `- **Crystallized Skills**: ${skills.length} (Active: ${activeCount} / Archived: ${archivedCount} | Reuses: ${totalReuseCount} | Quality: ${totalSuccessCount} ok / ${totalFailureCount} fail)`,
     "",
   ].join("\n");
 
@@ -99,7 +103,7 @@ export function buildSystemHealthReport(
     `- Runtime Conformance: ${conformanceText}`,
     `- 生活×工作平衡: ${balanceSnap.mode} (负荷 ${balanceSnap.workLoadScore} / 活力 ${balanceSnap.lifeVitalityScore})`,
     `- FinOps: 今日 ${dailyTokensUsed}/${dailyTokenBudget} tok | 7 日 ${weekly.totalTokens7d} tok ($${weekly.estimatedUsd7d.toFixed(4)})`,
-    `- 减法与 Skill: 待清理 ${subtraction.totalBloatItems} 项(保护红线 ${subtraction.protectedBoundariesCount}) | Skill ${skills.length} 个(复用 ${totalReuseCount} 次)`,
+    `- 减法与 Skill: 待清理 ${subtraction.totalBloatItems} 项(保护红线 ${subtraction.protectedBoundariesCount}) | Skill 活跃 ${activeCount}/归档 ${archivedCount} (复用 ${totalReuseCount} 次 · 成功 ${totalSuccessCount}/驳回 ${totalFailureCount})`,
   ].join("\n");
 
   const viewCard: JarvisViewCard = {
@@ -162,7 +166,11 @@ export function buildSystemHealthReport(
     },
     skills: {
       crystallizedCount: skills.length,
+      activeCount,
+      archivedCount,
       totalReuseCount,
+      totalSuccessCount,
+      totalFailureCount,
       verifiedJobCount,
     },
     snapshotPath,

@@ -130,6 +130,28 @@ export function buildWeeklyReview(
       ? "采样中"
       : `${(herderSummary.suggestionAgreementRate * 100).toFixed(0)}%`;
 
+  const allSkills = store.listCrystallizedSkills(100, true);
+  const archivedCount = allSkills.filter((s) => Boolean(s.archived)).length;
+  const activeCount = allSkills.length - archivedCount;
+  const totalReuseCount = allSkills.reduce((acc, s) => acc + s.reuseCount, 0);
+  const totalSuccessCount = allSkills.reduce((acc, s) => acc + (s.successCount ?? 0), 0);
+  const totalFailureCount = allSkills.reduce((acc, s) => acc + (s.failureCount ?? 0), 0);
+  const degradedActiveCount = allSkills.filter(
+    (s) =>
+      !s.archived &&
+      (s.failureCount ?? 0) >= 2 &&
+      (s.failureCount ?? 0) > (s.successCount ?? 0)
+  ).length;
+  const skillSummary = {
+    totalCount: allSkills.length,
+    activeCount,
+    archivedCount,
+    totalReuseCount,
+    totalSuccessCount,
+    totalFailureCount,
+    degradedActiveCount,
+  };
+
   const headline =
     cumulativeFatigueAlert.level === "high"
       ? `${cumulativeFatigueAlert.reason}，建议优先恢复体力`
@@ -150,6 +172,7 @@ export function buildWeeklyReview(
     `- 防打扰战绩：放行 ${totalNotified} 次 | 延后汇总 ${totalDeferred} 条 | 静默拦噪 ${totalSuppressedNoise} 条`,
     `- 用户反馈：采纳 ${feedbackAccepted} / 拒收或静音 ${feedbackDismissed}`,
     `- 主管协同（${herderSummary.trustMode}）：已验收 ${herderSummary.verifiedTasksCount} 项 | 单位介入产出 ${herderSummary.tasksPerIntervention} | 自动省打扰 ${herderSummary.interruptionsSavedPct}% | 建议一致率 ${agreeDisplay}`,
+    `- Skill 资产质量：活跃 ${skillSummary.activeCount} / 归档 ${skillSummary.archivedCount} | 累计复用 ${skillSummary.totalReuseCount} 次（成功 ${skillSummary.totalSuccessCount} / 驳回 ${skillSummary.totalFailureCount}）`,
     `- 7 日 FinOps：${finops.totalTokens} tokens (约 $${finops.estimatedUsd.toFixed(4)})`,
   ].join("\n");
 
@@ -187,6 +210,7 @@ export function buildWeeklyReview(
     `- **累积疲劳预警**：\`${cumulativeFatigueAlert.level.toUpperCase()}\` — ${cumulativeFatigueAlert.reason}`,
     `- **防打扰统计**：放行 **${totalNotified}** 次｜延后简报 **${totalDeferred}** 条｜静默拦噪 **${totalSuppressedNoise}** 条（采纳 ${feedbackAccepted} / 拒收 ${feedbackDismissed}）`,
     `- **主管协同北极星**：模式 \`${herderSummary.trustMode}\`｜已验收任务 **${herderSummary.verifiedTasksCount}**｜单位介入有效产出 **${herderSummary.tasksPerIntervention}**｜自动省打扰 **${herderSummary.interruptionsSavedPct}%**｜建议一致率 **${agreeDisplay}**`,
+    `- **Skill 复利与质量**：活跃 **${skillSummary.activeCount}** / 已归档 **${skillSummary.archivedCount}**（待减法退化 ${skillSummary.degradedActiveCount}）｜累计复用 **${skillSummary.totalReuseCount}** 次（成功 ${skillSummary.totalSuccessCount} / 驳回 ${skillSummary.totalFailureCount}）`,
     `- **FinOps 账本**：共调用 ${finops.calls} 次（L0:${finops.byTier.L0 ?? 0} / L1:${finops.byTier.L1 ?? 0} / L2:${finops.byTier.L2 ?? 0}），累计 **${finops.totalTokens}** tokens（约 **$${finops.estimatedUsd.toFixed(4)}**）`,
     "",
   ].join("\n");
@@ -209,6 +233,7 @@ export function buildWeeklyReview(
     totalTokens7d: finops.totalTokens,
     estimatedUsd7d: finops.estimatedUsd,
     herderSummary,
+    skillSummary,
     headline,
     viewCard,
     markdown,
